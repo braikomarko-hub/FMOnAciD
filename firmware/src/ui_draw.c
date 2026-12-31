@@ -128,7 +128,9 @@ static void title_text(char *b, uint32_t n, uint32_t *pg, uint32_t *np)
     *pg = ui.page;
     *np = mode_pages();
     switch (ui.mode) {
-    case M_HOME: put_str(b, "PATTERN", n); break;
+    case M_HOME:
+        put_str(b, A3_ON(ui.track) && ui.a3_layer ? (ui.a3_layer == 1u ? "b.ACC" : "b.SLd") : "PATTERN", n);
+        break;
     case M_PATTERN: put_str(b, "PATTERNS", n); break;
     case M_SONG:                                     /* (37: ROWS: what OCT+ does, as ACTION's) */
         put_str(b, ui.page % NSONGPG == 2u ? (song_rd[sq.song % NUM_SONGS] & 0x80u ? "ROADS: BY CHANCE" : "ROADS: AS WRITTEN")
@@ -451,6 +453,11 @@ static void draw_col(uint32_t c)
                 cv_rect(x0, y + ROW_H / 2 - 1, w, 3, ux_mix(play ? T_SEL : bg, col, 40));
             }
         }
+        if (on && A3_ON(t) && (pt->lhi[t][st] & A3L_TIE)) {   /* (FMOnAcid: a tie: the note before, held: a low bar) */
+            cv_rect(0, y + ROW_H / 2 - 2, CELL_W, 4, ux_mix(play ? T_SEL : bg, col, 55));
+            if (pt->lhi[t][st] & A3L_SLD)
+                cv_rect(CELL_W - 3, y + ROW_H / 2 - 1, 3, 2, T_ACCENT);
+        } else
         if (on) {
             uint32_t vel = x->volume & STEP_VOLUME_MASK, h = 4u + vel * 8u / 127u;
             uint16_t fill = ux_mix(play ? T_SEL : bg, col, 45 + (int32_t)vel * 55 / 127);
@@ -475,6 +482,13 @@ static void draw_col(uint32_t c)
                 cv_rect(CELL_W - 2, top + 1, 1, (int32_t)h - 2, T_TEXT);
             if (pt->rat[t][st] & 7u)                 /* a ratchet: a bar under it, longer with more hits */
                 cv_rect(2, y + ROW_H - 1, 1 + (int32_t)(pt->rat[t][st] & 7u), 1, T_ACCENT);
+            if (A3_ON(t)) {                          /* (FMOnAcid: the 303 step's accent: a bright cap; its slide:
+                                                      * a line on into the next step) */
+                if (pt->lhi[t][st] & A3L_ACC)
+                    cv_rect(2, top, CELL_W - 4, 2, T_TEXT);
+                if (pt->lhi[t][st] & A3L_SLD)
+                    cv_rect(CELL_W - 3, y + ROW_H / 2 - 1, 3, 2, T_ACCENT);
+            }
         } else if (!tl) {                            /* (an empty step: a dot; held over: the tail) */
             cv_rect(CELL_W / 2 - 1, y + ROW_H / 2 - 1, 2, 2, t == ui.track ? T_MID : T_LINE);
         }
@@ -2480,6 +2494,12 @@ static void card_name(char *b, uint32_t n, uint32_t p)
         return;
     }
     case VP_TRACK_VOL: put_str(b, "Volume", n); return;
+#if FMONACID
+    case VP_A3_NOTE: put_str(b, "Note", n); return;
+    case VP_A3_ACC: put_str(b, "Accent", n); return;
+    case VP_A3_SLD: put_str(b, "Slide", n); return;
+    case VP_A3_LAYER: put_str(b, "Layer", n); return;
+#endif
     case VP_MASTER: put_str(b, "Master", n); return;
     case VP_DJ: put_str(b, ui.mode == M_FX ? "Filt" : "Mst filter", n); return;   /* (FX: its page names it) */
     case VP_COND: put_str(b, "Condition", n); return;
@@ -3281,6 +3301,20 @@ static void card_value(char *b, uint32_t n, uint32_t p, uint32_t v)
                    : fx.type == FX_COMP ? L_RATIO[v % 6u] : "-", n);
         return;
     case VP_TRACK_VOL: case VP_MASTER: put_int(b, (int32_t)v); return;
+#if FMONACID
+    case VP_A3_NOTE:                                 /* (as the T-8 says it: n.oFF, n.C0 .. n.C7, n.tie) */
+        if (!v || v > A3_NOTE_N) {
+            put_str(b, v ? "TIE" : "OFF", n);
+        } else {
+            char nb[8];
+            note_name(nb, v + 11u);                  /* (C0 at 1: note 60 plays C2) */
+            put_str(b, nb, n);
+        }
+        return;
+    case VP_A3_ACC: put_str(b, v ? "A.On" : "A.OFF", n); return;
+    case VP_A3_SLD: put_str(b, v ? "S.On" : "S.OFF", n); return;
+    case VP_A3_LAYER: put_str(b, v == 1u ? "b.ACC" : v ? "b.SLd" : "NOTE", n); return;
+#endif
     case VP_COND: cond_name(b, v, n); return;
     case VP_RAT_N:
         if (!v)

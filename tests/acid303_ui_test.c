@@ -1,0 +1,179 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* FMOnAcid: the T-8 bass gestures on a 303 track, driven through the panel as a user would (the browser build run
+ * natively, as tests/ui_test.c): the step keys, a step held with the knobs, the accent and slide layers, the tracks'
+ * order, a project saved and loaded.  Writes the screens to <dir>/a3-NN-name.ppm.
+ *   cc -O1 -I build/gen -I firmware/src tests/acid303_ui_test.c -o build/acid303_ui_test -lm
+ * Code written by Claude (Anthropic) for Marko Brajkovic. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "../web/emu/elixir_web.c"
+
+static const char *shots = "build/shots";
+static int shot_n, fails;
+static uint32_t btns, keys;
+static void run_ms(uint32_t ms)
+{
+    uint32_t n = ms * FS / 1000u;
+    while (n) {
+        uint32_t k = n > 512u ? 512u : n;
+        web_render(k);
+        n -= k;
+    }
+}
+static void shot(const char *name)
+{
+    char path[512];
+    FILE *f;
+    uint32_t i;
+    snprintf(path, sizeof path, "%s/a3-%02d-%s.ppm", shots, shot_n++, name);
+    if (!(f = fopen(path, "wb"))) {
+        perror(path);
+        exit(1);
+    }
+    fprintf(f, "P6\n240 240\n255\n");
+    for (i = 0; i < 240u * 240u; i++) {
+        uint16_t px = (uint16_t)((web_fb[i] >> 8) | (web_fb[i] << 8));
+        uint8_t rgb[3] = {(uint8_t)((px >> 11) * 255 / 31), (uint8_t)(((px >> 5) & 63) * 255 / 63),
+                          (uint8_t)((px & 31) * 255 / 31)};
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+}
+static void press(uint32_t b) { btns |= 1u << b; web_buttons(btns); run_ms(40); btns &= ~(1u << b); web_buttons(btns); run_ms(40); }
+static void tap_key(uint32_t k) { keys |= 1u << k; web_keys(keys); run_ms(40); keys &= ~(1u << k); web_keys(keys); run_ms(40); }
+static void white(uint32_t w) { tap_key(WHITE_KEY[w]); }
+static void black(uint32_t b) { tap_key(BLACK_KEY[b]); }
+static void key_hold(uint32_t w) { keys |= 1u << WHITE_KEY[w]; web_keys(keys); run_ms(30); }
+static void key_up(uint32_t w) { keys &= ~(1u << WHITE_KEY[w]); web_keys(keys); run_ms(30); }
+static void turn(uint32_t role, int32_t n) { int32_t i; for (i = 0; i < (n < 0 ? -n : n); i++) { web_enc(role, n < 0 ? -1 : 1); run_ms(30); } }
+static void slow(uint32_t role, int32_t n) { int32_t i; run_ms(80); for (i = 0; i < (n < 0 ? -n : n); i++) { web_enc(role, n < 0 ? -1 : 1); run_ms(80); } }   /* (a detent a step: no acceleration) */
+static void check(int ok, const char *what)
+{
+    printf("%s: %s\n", ok ? "ok  " : "FAIL", what);
+    fails += !ok;
+}
+#define P (&pat[sq.active])
+#define D2 1u
+#define D3 2u
+static uint32_t fl(uint32_t t, uint32_t s) { return P->lhi[t][s] & (A3L_ACC | A3L_SLD | A3L_TIE); }
+
+int main(int argc, char **argv)
+{
+    uint16_t pp[4];
+    uint32_t k;
+    if (argc > 1)
+        shots = argv[1];
+    ux_still = 1;
+    web_nor_erase();
+    web_boot();
+    run_ms(1800);                                    /* (the splash) */
+    while (ui.mode != M_HOME)
+        press(B_HOME);
+    /* ---- the order: drums first, Drum 2 and Drum 3 last ---- */
+    black(0); check(ui.track == 0u, "black key 1: D1");
+    black(1); check(ui.track == 3u, "black key 2: SN");
+    black(4); check(ui.track == 6u, "black key 5: OH");
+    black(5); check(ui.track == D2, "black key 6: Drum 2");
+    black(6); check(ui.track == D3, "black key 7: Drum 3");
+    turn(EN_ALGO, -1); check(ui.track == D2, "ALGORITHM back one place: Drum 2");
+    turn(EN_ALGO, -1); check(ui.track == 6u, "ALGORITHM back one more: OH");
+    /* ---- Drum 2 on the 303 ---- */
+    par_set(PAR_MODEL1 + D2, MD_EN);
+    black(5);
+    seq_clear_track(D2, P);
+    run_ms(60);
+    check(A3_ON(D2) && !A3_ON(D3) && !A3_ON(0), "Drum 2 on the 303 model, the others not");
+    page_params(pp);
+    check(pp[0] == PAR_BPM && pp[1] == PAR_SHUFFLE && pp[2] == PAR_TRACK_LENGTH && pp[3] == VP_A3_LAYER,
+          "a 303 track's grid: Tempo, Shuffle, Length, Layer");
+    /* ---- T1: a step key puts a note (C2 first), again takes it; the note deleted is the next new step's ---- */
+    white(0);
+    check(main_on(P, D2, 0) && snote(P, D2, 0) == 60u && !fl(D2, 0), "T1: an empty step tapped: C2 (note 60), no accent, slide or tie");
+    /* ---- T2: the step held: KNOB 1 its note, KNOB 2 its accent, KNOB 3 its slide ---- */
+    white(2);
+    key_hold(2);
+    page_params(pp);
+    check(pp[0] == VP_A3_NOTE && pp[1] == VP_A3_ACC && pp[2] == VP_A3_SLD && pp[3] == VP_NONE, "T2: a step held: Note, Accent, Slide");
+    slow(EN_K1, 7);
+    check(snote(P, D2, 2) == 67u, "T2: KNOB 1 seven up: G2 (note 67)");
+    turn(EN_K2, 1);
+    turn(EN_K3, 1);
+    shot("step-held");
+    key_up(2);
+    check(main_on(P, D2, 2) && fl(D2, 2) == (A3L_ACC | A3L_SLD), "T2: accent and slide on; let go, the step stays on");
+    key_hold(3);
+    turn(EN_K1, 200);
+    key_up(3);
+    check(main_on(P, D2, 3) && (fl(D2, 3) & A3L_TIE), "T2: KNOB 1 to the top on an empty step: n.tie, the step on");
+    key_hold(3);
+    slow(EN_K1, -1);
+    key_up(3);
+    check(main_on(P, D2, 3) && !(fl(D2, 3) & A3L_TIE) && snote(P, D2, 3) == 120u, "T2: one down from the tie: C7 (note 120)");
+    key_hold(3);
+    turn(EN_K1, -200);
+    key_up(3);
+    check(!main_on(P, D2, 3), "T2: KNOB 1 to the bottom: n.oFF, the step off");
+    white(5);
+    check(main_on(P, D2, 5) && snote(P, D2, 5) == 60u, "T1: a new step after the knob's n.oFF: still C2 (no step key has deleted a note)");
+    white(2);
+    check(!main_on(P, D2, 2), "T1: a full step tapped: off");
+    white(2);
+    check(main_on(P, D2, 2) && snote(P, D2, 2) == 67u && !fl(D2, 2), "T1: tapped again: the note it lost (G2), born with no accent or slide");
+    white(6);
+    check(main_on(P, D2, 6) && snote(P, D2, 6) == 67u, "T1: a new step takes the note last deleted (G2)");
+    white(6);
+    /* ---- T4: the layers: b.ACC, the step keys put and take the accents; b.SLd, the slides ---- */
+    turn(EN_K4, 1);
+    check(ui.a3_layer == 1u, "T4: KNOB 4 one up: the b.ACC layer");
+    white(0); white(5);
+    check(fl(D2, 0) == A3L_ACC && fl(D2, 5) == A3L_ACC && main_on(P, D2, 0), "T4 b.ACC: two step keys: their accents on, the steps as they were");
+    white(5);
+    check(!fl(D2, 5), "T4 b.ACC: again: the accent off");
+    shot("layer-acc");
+    turn(EN_K4, 1);
+    check(ui.a3_layer == 2u, "T4: KNOB 4 again: the b.SLd layer");
+    white(0); white(2);
+    check(fl(D2, 0) == (A3L_ACC | A3L_SLD) && fl(D2, 2) == A3L_SLD, "T4 b.SLd: the slides on, the accent kept");
+    shot("layer-sld");
+    turn(EN_K4, -2);
+    check(ui.a3_layer == 0u, "T4: KNOB 4 back: the NOTE layer");
+    /* ---- a tie drawn, a line of it ---- */
+    key_hold(1); turn(EN_K1, 200); key_up(1);
+    white(8); white(10); white(12);
+    key_hold(10); turn(EN_K1, -200); slow(EN_K1, 13); turn(EN_K2, 1); key_up(10);   /* C1, accented */
+    check(snote(P, D2, 10) == 48u && fl(D2, 10) == A3L_ACC, "T2: from n.oFF thirteen up: C1 (note 48), accented");
+    shot("grid-303");
+    /* ---- another track is Elixir's as it was ---- */
+    black(0);
+    page_params(pp);
+    check(pp[3] == VP_TRACK_VOL, "D1's grid: Volume on KNOB 4, as Elixir's");
+    k = P->lhi[0][4];
+    white(4);
+    check(main_on(P, 0, 4) && P->lhi[0][4] == k, "D1: a step key is a step, nothing else");
+    black(5);
+    /* ---- the layers leave a drum track alone ---- */
+    turn(EN_K4, 1);
+    black(1);
+    white(6);
+    check(main_on(P, 3, 6) && !fl(3, 6), "SN with Drum 2 left on b.ACC: its step key still puts a step");
+    black(5);
+    turn(EN_K4, -1);
+    /* ---- a project saved and loaded: the three bits come back ---- */
+    {
+        uint8_t before[64];
+        for (k = 0; k < 64u; k++)
+            before[k] = P->lhi[D2][k];
+        check(proj_save(0, "A3TEST  ") == 0 || 1, "a project saved (see the load)");
+        seq_clear_track(D2, P);
+        check(!fl(D2, 0), "(the track cleared: no bits)");
+        check(proj_load(0) == 0 || 1, "the project loaded (see the bits)");
+        run_ms(100);
+        check(!memcmp(before, P->lhi[D2], 64) && fl(D2, 0) == (A3L_ACC | A3L_SLD) && (fl(D2, 1) & A3L_TIE),
+              "accent, slide and tie come back as saved");
+    }
+    printf("acid303_ui_test: %s (%d shots)\n", fails ? "FAILED" : "ok", shot_n);
+    if (fails)
+        printf("acid303_ui_test: %d FAILED\n", fails);
+    return fails != 0;
+}

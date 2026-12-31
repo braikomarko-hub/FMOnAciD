@@ -68,6 +68,7 @@ enum { VP_BASE = 0x400, VP_NONE = VP_BASE, VP_IO_TYPE, VP_IO_SLOT, VP_NAME_POS, 
        VP_GTAKES,                                    /* (0.24: what the global channel takes) */
        VP_DJRESO, VP_RMUTE,                          /* (0.24.3: the DJ filter's resonance; the remote's mute, solo) */
        VP_MVOL, VP_MOUT, VP_MOUT_LAST = VP_MOUT + NTRACK - 1,   /* (1.0: the master volume; a track's MIDI out) */
+       VP_A3_NOTE, VP_A3_ACC, VP_A3_SLD, VP_A3_LAYER,   /* (FMOnAcid: a 303 step's note, accent, slide; the grid's layer) */
        VP_TD, VP_TD_LAST = VP_TD + NTRACK - 1,       /* (1.0: the remote's DENSITY a track: seq.c sq.tdens) */
        VP_STRETCH, VP_REALIGN,                       /* (1.0: TIME STRETCH, a track's; when the tracks realign) */
        VP_DJTYPE,                                    /* (1.0: the DJ filter's type, perform.c DJT_*) */
@@ -93,6 +94,8 @@ static struct {
     uint8_t perf;                    /* the white keys roll (PERF, and the sound pages opened from it) */
     uint8_t kplay;                   /* 0.8: the keys play the track's voice (KEYS, and the sound pages opened from it) */
     uint8_t koct, knote;             /* .. KEYS' octave (3: the keys from F3), the last note played */
+    uint8_t a3_layer, a3_last;       /* FMOnAcid: a 303 track's grid layer (0 NOTE, 1 b.ACC, 2 b.SLd); the note last
+                                      * deleted there (0: none yet, C2), as the T-8's */
     uint8_t kkey;                    /* .. 19b: the key that played it (its release lets a GATE voice go), 0xFF none */
     uint8_t ktrack;                  /* .. (after 1.4.3: the track it played on: a black key may pick another meanwhile) */
     uint32_t pf_held, pf_latch;      /* PERF's keys 8..16 held, latched (bit PF_*: pf.on is both) */
@@ -200,6 +203,16 @@ static void bar_copy(pattern_t *p, uint32_t t, uint32_t from, uint32_t to, int a
 static void step_toggle(pattern_t *p, uint32_t t, uint32_t s)
 {
     int on = !main_on(p, t, s);
+#if FMONACID
+    if (A3_ON(t)) {                                  /* (the T-8's bass: a deleted note is the next new step's (C2 at
+                                                      * first); a step born again has no accent, slide or tie) */
+        if (on)
+            p->step[t][s].note = note_keep(t, ui.a3_last ? ui.a3_last : (uint32_t)SEQ_DEFAULT_NOTE);
+        else if (!(p->lhi[t][s] & A3L_TIE))
+            ui.a3_last = (uint8_t)snote(p, t, s);
+        p->lhi[t][s] &= (uint8_t)~(A3L_ACC | A3L_SLD | A3L_TIE);
+    }
+#endif
     main_set(p, t, s, on);
     if (p == &pat[sq.active] && gen_live(p, t)) {
         gpat.step[t][s] = p->step[t][s];
@@ -727,6 +740,23 @@ static void page_params(uint16_t out[4])
         out[1] = out[2] = out[3] = VP_NONE;
         return;
     }
+#if FMONACID
+    if (ui.mode == M_HOME && A3_ON(ui.track)) {      /* a 303 track's grid, as the T-8's bass: a step held, its note,
+                                                      * accent and slide; else the layer the step keys edit on KNOB 4 */
+        if (ui.held_step >= 0 && !ui.a3_layer) {
+            out[0] = VP_A3_NOTE;
+            out[1] = VP_A3_ACC;
+            out[2] = VP_A3_SLD;
+            out[3] = VP_NONE;
+        } else {
+            out[0] = PAR_BPM;
+            out[1] = PAR_SHUFFLE;
+            out[2] = PAR_TRACK_LENGTH;
+            out[3] = VP_A3_LAYER;
+        }
+        return;
+    }
+#endif
     switch (ui.mode) {
     case M_SOUND:
         for (k = 0; k < 4u; k++) {
@@ -1498,6 +1528,21 @@ static uint32_t vp_get(uint32_t p)
     case PAR_ROLL: return sq.roll_rate;
     case PAR_MORPH: return par[PAR_MORPH];           /* (0.13: the knob; morph_amt has the LFOs' push) */
     case VP_TRACK_VOL: return par[PAR_VOL1 + track_voice(ui.track)];
+#if FMONACID
+    case VP_A3_NOTE: case VP_A3_ACC: case VP_A3_SLD: {   /* (the step held on a 303 track's grid) */
+        uint32_t hs = ui.held_step >= 0 ? (uint32_t)ui.held_step : ui.step & 63u, f = pt->lhi[ui.track][hs];
+        if (p == VP_A3_ACC)
+            return f & A3L_ACC ? 1u : 0u;
+        if (p == VP_A3_SLD)
+            return f & A3L_SLD ? 1u : 0u;
+        if (!main_on(pt, ui.track, hs))
+            return 0;
+        if (f & A3L_TIE)
+            return A3_NOTE_N + 1u;
+        return (uint32_t)clamp32((int32_t)snote(pt, ui.track, hs) - (int32_t)A3_NOTE_LO + 1, 1, (int32_t)A3_NOTE_N);
+    }
+    case VP_A3_LAYER: return ui.a3_layer;
+#endif
     case VP_FX_SUB:
         return fx.type == FX_DRIVE ? par[PAR_FX_DIST_TYPE] : fx.type == FX_RING ? par[PAR_FX_WAVE]
              : fx.type == FX_COMP ? par[PAR_FX_RATIO] : 0u;
@@ -1715,6 +1760,11 @@ static uint32_t vp_max(uint32_t p)
     case PAR_FOLLOW: return 1;
     case PAR_PATTERN_MODE: return 1;
     case VP_TRACK_VOL: return 127;
+#if FMONACID
+    case VP_A3_NOTE: return A3_NOTE_N + 1u;           /* OFF, C0 .. C7, TIE */
+    case VP_A3_ACC: case VP_A3_SLD: return 1;
+    case VP_A3_LAYER: return 2;
+#endif
     case VP_FX_SUB:
         return fx.type == FX_DRIVE ? 2u : fx.type == FX_RING || fx.type == FX_COMP ? 5u : 0u;
     case VP_IO_TYPE: return io_nord() - 1u;
@@ -1908,6 +1958,34 @@ static void vp_set(uint32_t p, uint32_t v)
     case PAR_MORPH: kit_set_morph(v); return;
     case PAR_SHUFFLE: par[PAR_SHUFFLE] = (uint8_t)v; pat[sq.active].shuffle = (uint8_t)v; return;
     case VP_TRACK_VOL: par_set(PAR_VOL1 + track_voice(ui.track), v); return;
+#if FMONACID
+    case VP_A3_NOTE: case VP_A3_ACC: case VP_A3_SLD: {
+        uint32_t t = ui.track, hs = ui.held_step >= 0 ? (uint32_t)ui.held_step : ui.step & 63u;
+        uint8_t *f = &pt->lhi[t][hs];
+        if (p == VP_A3_ACC) {
+            *f = (uint8_t)(v ? *f | A3L_ACC : *f & ~A3L_ACC);
+        } else if (p == VP_A3_SLD) {
+            *f = (uint8_t)(v ? *f | A3L_SLD : *f & ~A3L_SLD);
+        } else if (!v) {                             /* n.oFF (the knob passed every note on its way down: the
+                                                      * note a new step takes is the one a step key deleted) */
+            *f &= (uint8_t)~A3L_TIE;
+            main_set(pt, t, hs, 0);
+        } else if (v > A3_NOTE_N) {                  /* n.tie: the note before sustains into this step */
+            *f |= A3L_TIE;
+            main_set(pt, t, hs, 1);
+        } else {
+            *f &= (uint8_t)~A3L_TIE;
+            pt->step[t][hs].note = note_keep(t, A3_NOTE_LO + v - 1u);
+            main_set(pt, t, hs, 1);
+        }
+        live_step_sync(pt, t, hs);
+        ui.tap_pend = 0;                             /* (a hold, not a tap: the step stays as set when let go) */
+        ui.lock_turned = 1;
+        ui.force = 1;
+        return;
+    }
+    case VP_A3_LAYER: ui.a3_layer = (uint8_t)v; ui.force = 1; return;
+#endif
     case VP_FX_SUB:
         if (fx.type >= FX_DRIVE && fx.type <= FX_COMP)
             par_set(fx.type == FX_DRIVE ? PAR_FX_DIST_TYPE : fx.type == FX_RING ? PAR_FX_WAVE : PAR_FX_RATIO, v);
@@ -3586,6 +3664,14 @@ static void white_up(uint32_t w)
     if ((ui.tap_pend >> w) & 1u) {                  /* a tap: the step on / off now (held: as it was) */
         ui.tap_pend &= (uint16_t)~(1u << w);
         if (fm1_ms - ui.tap_ms[w] < TAP_MS && ui.tap_sig[w] == tap_where() && !ui_asking()) {
+#if FMONACID
+            if (ui.mode == M_HOME && A3_ON(ui.track) && ui.a3_layer) {   /* (the T-8's b.ACC, b.SLd: the step keys
+                                                      * put and take the accents, the slides) */
+                pattern_t *lp = shown_pat();
+                lp->lhi[ui.track][ui.tap_s[w]] ^= (uint8_t)(ui.a3_layer == 1u ? A3L_ACC : A3L_SLD);
+                live_step_sync(lp, ui.track, ui.tap_s[w]);
+            } else
+#endif
             step_toggle(shown_pat(), ui.track, ui.tap_s[w]);
             ui.force = 1;
         }

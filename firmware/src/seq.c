@@ -1539,6 +1539,8 @@ static uint32_t seq_rand(void);
 #define A3L_ACC 0x01u
 #define A3L_SLD 0x02u
 #define A3L_TIE 0x10u
+#define A3_NOTE_LO 36u                               /* the step's note knob: C0 (note 60 plays C2) .. */
+#define A3_NOTE_N 85u                                /* .. C7, as the T-8's n.C0 .. n.C7 */
 static void a3_step_hit(uint32_t t, const pattern_t *p, uint32_t s)
 {
     uint8_t b = (uint8_t)(1u << t);
@@ -3076,6 +3078,9 @@ static void seq_add_note(uint32_t t, uint32_t vel, uint32_t note)
         }
     }
     p->step[t][q].note = note_keep(t, note);       /* (0.23-t7: as BASE plays it back) */
+#if FMONACID
+    p->lhi[t][q] &= (uint8_t)~(A3L_ACC | A3L_SLD | A3L_TIE);   /* (a step born again: no accent, slide or tie) */
+#endif
     p->step[t][q].volume = (uint8_t)(vel | STEP_ACTIVE_MASK);
     p->step[t][q].prob = (uint8_t)((p->step[t][q].prob & ~PROB_MASK) | 100u);   /* (19b: its length kept) */
     g = groove_at(t, q, lp, 0);
