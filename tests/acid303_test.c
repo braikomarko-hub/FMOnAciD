@@ -49,6 +49,8 @@ int main(int argc, char **argv)
             a3_gate_off(&s);
         else if (!strcmp(ev, "knob"))
             a3_knob(&s, (uint32_t)a, (uint32_t)b);
+        else if (!strcmp(ev, "poct"))
+            a3_tune(&s, (int32_t)a);
         else if (!strcmp(ev, "end"))
             break;
     }

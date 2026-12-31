@@ -1288,8 +1288,14 @@ static void draw_keys(int32_t y0)
     {
         static const char *const L1[2] = {"OCT- + KEY", "accent"}, *const LR[2] = {"REC", "the notes go into the steps"};
         static const char *const L2[4] = {"ALGORITHM", "track", "OCT- + EDIT", "grid"};
-        help_pairs(8, 96, sq.rec && sq.running ? LR : L1, 1);
-        help_pairs(8, 112, L2, 2);
+        static const char *const LS[2] = {"KEY", "note, next step"}, *const LT[4] = {"OCT- + KEY", "tie", "REC", "off"};
+        if (a3_stepkb()) {                           /* (FMOnAcid: the step keyboard's own two lines) */
+            help_pairs(8, 96, LS, 1);
+            help_pairs(8, 112, LT, 2);
+        } else {
+            help_pairs(8, 96, sq.rec && sq.running ? LR : L1, 1);
+            help_pairs(8, 112, L2, 2);
+        }
     }
 }
 

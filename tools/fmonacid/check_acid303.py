@@ -27,9 +27,16 @@ def both(ev):
     inc0 = int(np.floor(float(e['freq_hz']) / FS * 4294967296.0))
     L = []                                            # (sample, order, text)
     for k, i in KIDX.items(): L.append((0, 0, 'knob %d %d' % (i, e[k])))
+    L.append((0, 0, 'poct %d' % int(np.floor(np.log2(float(e['freq_hz']) / m.C3_HZ) * 16777216.0 + 0.5))))
+    for j, v in enumerate(e['df']): L.append((0, 0, 'knob %d %d' % (6 + j, v)))   # dEVILish's twelve, then its switch
+    L.append((0, 0, 'knob 18 %d' % e['dfon']))
     L.append((0, 1, 'note 0 %d %d %d' % (e['acc'], 1 if e['acc'] > 0 else 0, e['wave'])))
     for t, kd in e['knobs']:
-        for k, v in kd.items(): L.append((int(t), 0, 'knob %d %d' % (KIDX[k], v)))
+        for k, v in kd.items():
+            if k == 'df':
+                for j, x in enumerate(v): L.append((int(t), 0, 'knob %d %d' % (6 + j, x)))
+            elif k == 'dfon': L.append((int(t), 0, 'knob 18 %d' % v))
+            else: L.append((int(t), 0, 'knob %d %d' % (KIDX[k], v)))
     for r in e['retrig']:
         t, a, st = (r + (0.0,))[:3] if len(r) < 3 else r
         L.append((int(t), 1, 'note %d %d %d %d' % (q24(st), a, 1 if a > 0 else 0, e['wave'])))
@@ -119,13 +126,54 @@ def main():
         cases.append(('note %.1f Hz' % f, dict(freq_hz=f, res=100, acc=100, nsamp=22050)))
     for seed in range(12):
         cases.append(('pattern seed %d' % seed, pattern(random.Random(seed), wave=seed % 2, bpm=110 + 10 * (seed % 5))))
+    # dEVILish (the threshold, written before the first run: 0 different): each knob alone at several values on a
+    # pattern, the selects' every value, everything at once, and the knobs moved while the pattern plays
+    N = list(m.DF_NEUTRAL)
+    def dfv(**kw):
+        d = list(N)
+        for k, v in kw.items(): d[DFI[k]] = v
+        return d
+    DFI = dict(ovdr=0, fm=1, trck=2, vdec=3, slid=4, adec=5, satk=6, swp=7, spd=8, muff=9, cutx=10, envx=11)
+    ndf = len(cases)
+    for k, vals in (('ovdr', (0, 10, 24, 26, 40, 64, 100, 127)), ('fm', (1, 30, 64, 127)), ('trck', (1, 40, 90, 127)),
+                    ('vdec', (0, 30, 65, 100, 127)), ('slid', (1, 60, 127)), ('adec', (0, 49, 51, 127)), ('satk', (1, 64, 127)),
+                    ('swp', (1, 2)), ('spd', (0, 2)), ('muff', (1, 2)), ('cutx', (1,)), ('envx', (1,))):
+        for i, v in enumerate(vals):
+            ev = pattern(random.Random(100 + i), wave=i % 2, bpm=125)
+            ev.update(dfon=1, df=dfv(**{k: v}))
+            cases.append(('dEVILish %s %d' % (k, v), ev))
+    for seed in range(16):
+        rng = random.Random(500 + seed)
+        ev = pattern(rng, wave=seed % 2, bpm=100 + 8 * (seed % 6), steps=48)
+        d = [rng.randrange(0, 128) for _ in range(7)] + [rng.randrange(0, 3) for _ in range(3)] + [rng.randrange(0, 2) for _ in range(2)]
+        ev.update(dfon=1, df=d)
+        kn = list(ev['knobs'])
+        cur = list(d)
+        for _ in range(10):                           # the knobs moved while it plays, the switch too
+            j = rng.randrange(0, 12)
+            cur = list(cur); cur[j] = rng.randrange(0, 128) if j < 7 else rng.randrange(0, 3 if j < 10 else 2)
+            kn.append((rng.randrange(2000, ev['nsamp'] - 2000), {'df': list(cur)}))
+        if seed % 4 == 0:
+            kn.append((ev['nsamp'] // 2, {'dfon': 0})); kn.append((ev['nsamp'] * 3 // 4, {'dfon': 1}))
+        kn.sort(key=lambda x: x[0])
+        fix, cur, on = [], list(d), 1                 # (a knob event carries the whole state: make each row whole)
+        for t, kd in kn:
+            if 'df' in kd: cur = list(kd['df'])
+            if 'dfon' in kd: on = kd['dfon']
+            kd = dict(kd); kd['df'] = list(cur); kd['dfon'] = on
+            fix.append((t, kd))
+        ev['knobs'] = fix
+        cases.append(('dEVILish all, moving, seed %d' % seed, ev))
+    for f in (32.70, 130.8128, 523.25):
+        cases.append(('dEVILish TRCK at %.1f Hz' % f, dict(freq_hz=f, res=110, acc=100, nsamp=22050, dfon=1, df=dfv(trck=100, swp=1))))
     bad = tot = 0
     for name, ev in cases:
         ref, out = both(ev)
         n = int(np.count_nonzero(ref != out)) if len(ref) == len(out) else max(len(ref), len(out))
         tot += len(ref); bad += n
         if n: print('DIFFER %-34s %d of %d (first at %d)' % (name, n, len(ref), int(np.argmax(ref != out)) if len(ref) == len(out) else -1))
-    print('acid303: %d cases, %d samples, %d different (peak |y| of the last case %d)' % (len(cases), tot, bad, int(np.abs(out).max())))
+    print('acid303: %d cases (%d with dEVILish), %d samples, %d different (peak |y| of the last case %d)'
+          % (len(cases), len(cases) - ndf, tot, bad, int(np.abs(out).max())))
     if WAVDIR:                                        # a listening take: seed 3's pattern twice as long, the shell's output at DRIV 0
         import wave as W
         ev = pattern(random.Random(3), steps=64, bpm=130)
