@@ -129,6 +129,8 @@ int main(int argc, char **argv)
     /* ---- T4: the layers: b.ACC, the step keys put and take the accents; b.SLd, the slides ---- */
     turn(EN_K4, 1);
     check(ui.a3_layer == 1u, "T4: KNOB 4 one up: the b.ACC layer");
+    white(9);
+    check(!main_on(P, D2, 9) && !fl(D2, 9), "T4 b.ACC: an empty step's key: nothing (no accent kept for later)");
     white(0); white(5);
     check(fl(D2, 0) == A3L_ACC && fl(D2, 5) == A3L_ACC && main_on(P, D2, 0), "T4 b.ACC: two step keys: their accents on, the steps as they were");
     white(5);
@@ -175,6 +177,30 @@ int main(int argc, char **argv)
         check(!memcmp(before, P->lhi[D2], 64) && fl(D2, 0) == (A3L_ACC | A3L_SLD) && (fl(D2, 1) & A3L_TIE),
               "accent, slide and tie come back as saved");
     }
+    /* ---- an empty step held: Accent and Slide do nothing; a step off loses its switches ---- */
+    key_hold(9); turn(EN_K2, 1); turn(EN_K3, 1); key_up(9);
+    check(!main_on(P, D2, 9) && !fl(D2, 9), "T2: an empty step held, Accent and Slide turned: nothing");
+    check(fl(D2, 0) == (A3L_ACC | A3L_SLD), "(step 1 has its accent and slide)");
+    white(0);
+    check(!main_on(P, D2, 0) && !fl(D2, 0), "a step off: no accent or slide left");
+    key_hold(0); slow(EN_K1, 5); key_up(0);
+    check(main_on(P, D2, 0) && !fl(D2, 0), "T2: the Note knob puts a step there: plain");
+    /* ---- a generator's track: the live copy follows the knobs ---- */
+    P->gen[D2][0] = GEN_TURING;
+    run_ms(200);
+    if (gen_live(P, D2)) {
+        key_hold(12); slow(EN_K1, 5); turn(EN_K2, 1); key_up(12);
+        check(main_on(P, D2, 12) && main_on(&gpat, D2, 12) && gpat.lhi[D2][12] == P->lhi[D2][12] && fl(D2, 12) == A3L_ACC,
+              "generator on: the Note knob's step and its accent are in the live copy too");
+        key_hold(12); turn(EN_K1, -200); key_up(12);
+        check(!main_on(P, D2, 12) && !main_on(&gpat, D2, 12) && !(gpat.lhi[D2][12] & 0x13u),
+              "generator on: the Note knob's OFF is in the live copy too");
+        key_hold(13); turn(EN_K1, 200); key_up(13);
+        check(main_on(&gpat, D2, 13) && (gpat.lhi[D2][13] & A3L_TIE), "generator on: a TIE is in the live copy too");
+    } else
+        check(0, "(the generator did not go live: the three checks above did not run)");
+    P->gen[D2][0] = 0;
+    run_ms(100);
     /* ---- the 303's MODEL page ---- */
     press(B_HOME);
     press(B_EDIT);

@@ -1962,6 +1962,11 @@ static void vp_set(uint32_t p, uint32_t v)
     case VP_A3_NOTE: case VP_A3_ACC: case VP_A3_SLD: {
         uint32_t t = ui.track, hs = ui.held_step >= 0 ? (uint32_t)ui.held_step : ui.step & 63u;
         uint8_t *f = &pt->lhi[t][hs];
+        if (p != VP_A3_NOTE && !main_on(pt, t, hs)) {   /* (an empty step has no accent or slide to set; a hold
+                                                      * all the same, not a tap) */
+            ui.tap_pend = 0;
+            return;
+        }
         if (p == VP_A3_ACC) {
             *f = (uint8_t)(v ? *f | A3L_ACC : *f & ~A3L_ACC);
         } else if (p == VP_A3_SLD) {
@@ -1979,6 +1984,8 @@ static void vp_set(uint32_t p, uint32_t v)
             main_set(pt, t, hs, 1);
         }
         live_step_sync(pt, t, hs);
+        if (pt == &pat[sq.active] && gen_live(pt, t))   /* (a generator's track: its live copy on or off too) */
+            main_set(&gpat, t, hs, main_on(pt, t, hs));
         ui.tap_pend = 0;                             /* (a hold, not a tap: the step stays as set when let go) */
         ui.lock_turned = 1;
         ui.force = 1;
@@ -3668,8 +3675,10 @@ static void white_up(uint32_t w)
             if (ui.mode == M_HOME && A3_ON(ui.track) && ui.a3_layer) {   /* (the T-8's b.ACC, b.SLd: the step keys
                                                       * put and take the accents, the slides) */
                 pattern_t *lp = shown_pat();
-                lp->lhi[ui.track][ui.tap_s[w]] ^= (uint8_t)(ui.a3_layer == 1u ? A3L_ACC : A3L_SLD);
-                live_step_sync(lp, ui.track, ui.tap_s[w]);
+                if (main_on(lp, ui.track, ui.tap_s[w])) {   /* (an empty step: nothing to accent or slide) */
+                    lp->lhi[ui.track][ui.tap_s[w]] ^= (uint8_t)(ui.a3_layer == 1u ? A3L_ACC : A3L_SLD);
+                    live_step_sync(lp, ui.track, ui.tap_s[w]);
+                }
             } else
 #endif
             step_toggle(shown_pat(), ui.track, ui.tap_s[w]);
@@ -3734,7 +3743,11 @@ static void black_down(uint32_t k)
         if (ui.shift) {
             ui.shift_used = 1;
             if (ui.mode == M_PERF) {                  /* PERF + SHIFT: unmute the tracks up to this one */
-                sq.muted &= (uint8_t)~((2u << t) - 1u);
+                {                                    /* (the tracks up to this key, in the keys' order) */
+                    uint32_t q;
+                    for (q = 0; q <= TRK_POS[t]; q++)
+                        sq.muted &= (uint8_t)~(1u << TRK_AT[q]);
+                }
             } else {
                 sq.muted ^= (uint8_t)(1u << t);
             }

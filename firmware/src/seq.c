@@ -982,8 +982,13 @@ static void main_set(pattern_t *p, uint32_t t, uint32_t s, int on)
 {
     if (on)
         p->main[t][s >> 4] |= (uint16_t)(1u << (s & 15u));
-    else
+    else {
         p->main[t][s >> 4] &= (uint16_t)~(1u << (s & 15u));
+#if FMONACID
+        p->lhi[t][s] &= (uint8_t)~0x13u;             /* (a step off has no accent, slide or tie: none left for the
+                                                      * step that is put there next, by whatever puts it) */
+#endif
+    }
 }
 
 static void seq_set_shuffle_from(uint32_t pt) { par[PAR_SHUFFLE] = pat[pt].shuffle; }
@@ -3094,6 +3099,7 @@ static void seq_add_note(uint32_t t, uint32_t vel, uint32_t note)
     if (p == &pat[sq.active] && gen_live(p, t)) {   /* (a generator's track: its live copy too) */
         gpat.step[t][q] = p->step[t][q];
         gpat.timing[t][q] = p->timing[t][q];
+        gpat.lhi[t][q] = p->lhi[t][q];
         main_set(&gpat, t, q, 1);
     }
 }
