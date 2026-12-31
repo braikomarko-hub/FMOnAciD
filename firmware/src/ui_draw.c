@@ -214,7 +214,14 @@ static void title_text(char *b, uint32_t n, uint32_t *pg, uint32_t *np)
     case M_SAVE: put_str(b, "SAVE ", n); put_str(b + 5, IO_NAME[ui.io_type], n - 5); break;
     case M_LOAD: put_str(b, "LOAD ", n); put_str(b + 5, IO_NAME[ui.io_type], n - 5); break;
     case M_RECOPT: put_str(b, "RECORD", n); break;
-    case M_KEYS: put_str(b, "KEYS", n); break;
+    case M_KEYS:
+        if (a3_stepkb()) {                           /* (FMOnAcid: the T-8's "St. n") */
+            put_str(b, "St. ", n);
+            put_int(b + 4, (int32_t)ui.a3_st + 1);
+        } else {
+            put_str(b, "KEYS", n);
+        }
+        break;
     default: b[0] = 0; break;
     }
 }
@@ -2499,6 +2506,7 @@ static void card_name(char *b, uint32_t n, uint32_t p)
     case VP_A3_ACC: put_str(b, "Accent", n); return;
     case VP_A3_SLD: put_str(b, "Slide", n); return;
     case VP_A3_LAYER: put_str(b, "Layer", n); return;
+    case VP_A3_ST: put_str(b, "Step", n); return;
 #endif
     case VP_MASTER: put_str(b, "Master", n); return;
     case VP_DJ: put_str(b, ui.mode == M_FX ? "Filt" : "Mst filter", n); return;   /* (FX: its page names it) */
@@ -3314,6 +3322,7 @@ static void card_value(char *b, uint32_t n, uint32_t p, uint32_t v)
     case VP_A3_ACC: put_str(b, v ? "A.On" : "A.OFF", n); return;
     case VP_A3_SLD: put_str(b, v ? "S.On" : "S.OFF", n); return;
     case VP_A3_LAYER: put_str(b, v == 1u ? "b.ACC" : v ? "b.SLd" : "NOTE", n); return;
+    case VP_A3_ST: put_int(b, (int32_t)v + 1); return;
 #endif
     case VP_COND: cond_name(b, v, n); return;
     case VP_RAT_N:

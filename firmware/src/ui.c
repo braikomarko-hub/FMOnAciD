@@ -68,7 +68,7 @@ enum { VP_BASE = 0x400, VP_NONE = VP_BASE, VP_IO_TYPE, VP_IO_SLOT, VP_NAME_POS, 
        VP_GTAKES,                                    /* (0.24: what the global channel takes) */
        VP_DJRESO, VP_RMUTE,                          /* (0.24.3: the DJ filter's resonance; the remote's mute, solo) */
        VP_MVOL, VP_MOUT, VP_MOUT_LAST = VP_MOUT + NTRACK - 1,   /* (1.0: the master volume; a track's MIDI out) */
-       VP_A3_NOTE, VP_A3_ACC, VP_A3_SLD, VP_A3_LAYER,   /* (FMOnAcid: a 303 step's note, accent, slide; the grid's layer) */
+       VP_A3_NOTE, VP_A3_ACC, VP_A3_SLD, VP_A3_LAYER, VP_A3_ST,   /* (FMOnAcid: a 303 step's note, accent, slide; the grid's layer) */
        VP_TD, VP_TD_LAST = VP_TD + NTRACK - 1,       /* (1.0: the remote's DENSITY a track: seq.c sq.tdens) */
        VP_STRETCH, VP_REALIGN,                       /* (1.0: TIME STRETCH, a track's; when the tracks realign) */
        VP_DJTYPE,                                    /* (1.0: the DJ filter's type, perform.c DJT_*) */
@@ -94,7 +94,7 @@ static struct {
     uint8_t perf;                    /* the white keys roll (PERF, and the sound pages opened from it) */
     uint8_t kplay;                   /* 0.8: the keys play the track's voice (KEYS, and the sound pages opened from it) */
     uint8_t koct, knote;             /* .. KEYS' octave (3: the keys from F3), the last note played */
-    uint8_t a3_layer, a3_last;       /* FMOnAcid: a 303 track's grid layer (0 NOTE, 1 b.ACC, 2 b.SLd); the note last
+    uint8_t a3_layer, a3_last, a3_st, a3_ed;   /* (a3_st: the step keyboard's step; a3_ed: the one Accent and Slide turn) */       /* FMOnAcid: a 303 track's grid layer (0 NOTE, 1 b.ACC, 2 b.SLd); the note last
                                       * deleted there (0: none yet, C2), as the T-8's */
     uint8_t kkey;                    /* .. 19b: the key that played it (its release lets a GATE voice go), 0xFF none */
     uint8_t ktrack;                  /* .. (after 1.4.3: the track it played on: a black key may pick another meanwhile) */
@@ -403,6 +403,20 @@ static int morph_unset(void);
 static uint32_t mode_pages(void);
 static pattern_t *shown_pat(void);
 
+#if FMONACID
+/* FMOnAcid: the T-8's keyboard mode: KEYS with REC on, stopped, on a 303 track: a key writes its note into the step
+ * shown (St. n) and goes to the next; OCT- held: a tie. Accent and Slide turn the step just written (or the one the
+ * Step knob went to) */
+static int a3_stepkb(void) { return ui.mode == M_KEYS && sq.rec && !sq.running && A3_ON(ui.track); }
+static uint32_t a3_target(void)
+{
+    if (ui.mode == M_KEYS)
+        return ui.a3_ed & 63u;
+    return ui.held_step >= 0 ? (uint32_t)ui.held_step : ui.step & 63u;
+}
+#else
+static int a3_stepkb(void) { return 0; }
+#endif
 static int sect_half_used(uint32_t t, uint32_t s, uint32_t h)
 {
     uint32_t k;
@@ -741,6 +755,13 @@ static void page_params(uint16_t out[4])
         return;
     }
 #if FMONACID
+    if (a3_stepkb()) {                               /* (the step keyboard: Octave, Step, the step's Accent, Slide) */
+        out[0] = VP_KOCT;
+        out[1] = VP_A3_ST;
+        out[2] = VP_A3_ACC;
+        out[3] = VP_A3_SLD;
+        return;
+    }
     if (ui.mode == M_HOME && A3_ON(ui.track)) {      /* a 303 track's grid, as the T-8's bass: a step held, its note,
                                                       * accent and slide; else the layer the step keys edit on KNOB 4 */
         if (ui.held_step >= 0 && !ui.a3_layer) {
@@ -1530,7 +1551,7 @@ static uint32_t vp_get(uint32_t p)
     case VP_TRACK_VOL: return par[PAR_VOL1 + track_voice(ui.track)];
 #if FMONACID
     case VP_A3_NOTE: case VP_A3_ACC: case VP_A3_SLD: {   /* (the step held on a 303 track's grid) */
-        uint32_t hs = ui.held_step >= 0 ? (uint32_t)ui.held_step : ui.step & 63u, f = pt->lhi[ui.track][hs];
+        uint32_t hs = a3_target(), f = pt->lhi[ui.track][hs];
         if (p == VP_A3_ACC)
             return f & A3L_ACC ? 1u : 0u;
         if (p == VP_A3_SLD)
@@ -1542,6 +1563,7 @@ static uint32_t vp_get(uint32_t p)
         return (uint32_t)clamp32((int32_t)snote(pt, ui.track, hs) - (int32_t)A3_NOTE_LO + 1, 1, (int32_t)A3_NOTE_N);
     }
     case VP_A3_LAYER: return ui.a3_layer;
+    case VP_A3_ST: return ui.a3_st;
 #endif
     case VP_FX_SUB:
         return fx.type == FX_DRIVE ? par[PAR_FX_DIST_TYPE] : fx.type == FX_RING ? par[PAR_FX_WAVE]
@@ -1764,6 +1786,7 @@ static uint32_t vp_max(uint32_t p)
     case VP_A3_NOTE: return A3_NOTE_N + 1u;           /* OFF, C0 .. C7, TIE */
     case VP_A3_ACC: case VP_A3_SLD: return 1;
     case VP_A3_LAYER: return 2;
+    case VP_A3_ST: return track_len(shown_pat(), ui.track) - 1u;
 #endif
     case VP_FX_SUB:
         return fx.type == FX_DRIVE ? 2u : fx.type == FX_RING || fx.type == FX_COMP ? 5u : 0u;
@@ -1960,7 +1983,7 @@ static void vp_set(uint32_t p, uint32_t v)
     case VP_TRACK_VOL: par_set(PAR_VOL1 + track_voice(ui.track), v); return;
 #if FMONACID
     case VP_A3_NOTE: case VP_A3_ACC: case VP_A3_SLD: {
-        uint32_t t = ui.track, hs = ui.held_step >= 0 ? (uint32_t)ui.held_step : ui.step & 63u;
+        uint32_t t = ui.track, hs = a3_target();
         uint8_t *f = &pt->lhi[t][hs];
         if (p != VP_A3_NOTE && !main_on(pt, t, hs)) {   /* (an empty step has no accent or slide to set; a hold
                                                       * all the same, not a tap) */
@@ -1992,6 +2015,7 @@ static void vp_set(uint32_t p, uint32_t v)
         return;
     }
     case VP_A3_LAYER: ui.a3_layer = (uint8_t)v; ui.force = 1; return;
+    case VP_A3_ST: ui.a3_st = ui.a3_ed = (uint8_t)v; ui.bar = (uint8_t)(v / 16u); ui.force = 1; return;
 #endif
     case VP_FX_SUB:
         if (fx.type >= FX_DRIVE && fx.type <= FX_COMP)
@@ -3502,6 +3526,34 @@ static void key_play(uint32_t k, int32_t w)
     int32_t n = w >= 0 && keys_fold() ? key_scale_note((uint32_t)w) : 53 + (int32_t)k + 12 * ((int32_t)ui.koct - 3);
     if (ui.shift)
         ui.shift_used = 1;
+#if FMONACID
+    if (a3_stepkb()) {                               /* the T-8's keyboard mode: the note into the step, then the next
+                                                      * step; OCT- held: a tie (no note sounds) */
+        pattern_t *sp = shown_pat();
+        uint32_t t = ui.track, L = track_len(sp, t), s = ui.a3_st < L ? ui.a3_st : 0u;
+        n = clamp32(n, (int32_t)A3_NOTE_LO, (int32_t)(A3_NOTE_LO + A3_NOTE_N - 1u));
+        sp->lhi[t][s] &= (uint8_t)~(A3L_ACC | A3L_SLD | A3L_TIE);
+        if (ui.shift)
+            sp->lhi[t][s] |= A3L_TIE;
+        else
+            sp->step[t][s].note = note_keep(t, (uint32_t)n);
+        main_set(sp, t, s, 1);
+        live_step_sync(sp, t, s);
+        if (sp == &pat[sq.active] && gen_live(sp, t))
+            main_set(&gpat, t, s, 1);
+        ui.a3_ed = (uint8_t)s;
+        ui.a3_st = (uint8_t)((s + 1u) % L);
+        ui.bar = (uint8_t)(ui.a3_st / 16u);
+        ui.force = 1;
+        if (ui.shift)
+            return;
+        ui.knote = (uint8_t)n;
+        ui.kkey = (uint8_t)k;
+        ui.ktrack = ui.track;
+        key_note_post(ui.track, ui.knote, key_vel, KF_HOLD);   /* (heard, not recorded a second time) */
+        return;
+    }
+#endif
     ui.knote = (uint8_t)clamp32(n, 0, 127);
     ui.kkey = (uint8_t)k;
     ui.ktrack = ui.track;
@@ -4142,6 +4194,9 @@ static void button_down(uint32_t b)
             return;
         }
         sq.rec ^= 1u;
+#if FMONACID
+        ui.a3_st = ui.a3_ed = 0;                     /* (the step keyboard starts at St. 1, as the T-8's) */
+#endif
         ui.force = 1;
         return;
     case B_HOME:

@@ -201,6 +201,53 @@ int main(int argc, char **argv)
         check(0, "(the generator did not go live: the three checks above did not run)");
     P->gen[D2][0] = 0;
     run_ms(100);
+    /* ---- T3: the step keyboard: KEYS + REC, stopped: a key writes the step shown and goes on ---- */
+    seq_clear_track(D2, P);
+    press(B_HOME);
+    btns |= 1u << B_OCTDN; web_buttons(btns); run_ms(40);
+    press(B_EDIT);
+    btns &= ~(1u << B_OCTDN); web_buttons(btns); run_ms(40);
+    check(ui.mode == M_KEYS && ui.track == D2 && !a3_stepkb(), "SHIFT + EDIT: KEYS on Drum 2; REC off: the keys only play");
+    tap_key(WHITE_KEY[0]);
+    check(!main_on(P, D2, 0), "KEYS without REC: a key writes nothing");
+    press(B_REC);
+    page_params(pp);
+    check(sq.rec && a3_stepkb() && ui.a3_st == 0 && pp[0] == VP_KOCT && pp[1] == VP_A3_ST && pp[2] == VP_A3_ACC && pp[3] == VP_A3_SLD,
+          "REC on: the step keyboard at St. 1; Octave, Step, Accent, Slide");
+    {
+        uint32_t n0 = 53u + WHITE_KEY[0] + 12u * (ui.koct - 3u), n1 = 53u + WHITE_KEY[2] + 12u * (ui.koct - 3u);
+        tap_key(WHITE_KEY[0]);
+        check(main_on(P, D2, 0) && snote(P, D2, 0) == n0 && !fl(D2, 0) && ui.a3_st == 1, "a key: its note in step 1, plain; on to St. 2");
+        turn(EN_K3, 1);
+        check(fl(D2, 0) == A3L_ACC && !fl(D2, 1), "Accent turned: the step just written takes it");
+        tap_key(WHITE_KEY[2]);
+        turn(EN_K4, 1);
+        check(main_on(P, D2, 1) && snote(P, D2, 1) == n1 && fl(D2, 1) == A3L_SLD && ui.a3_st == 2, "the next key: step 2; Slide turned: its slide");
+        btns |= 1u << B_OCTDN; web_buttons(btns); run_ms(40);
+        tap_key(WHITE_KEY[5]);
+        btns &= ~(1u << B_OCTDN); web_buttons(btns); run_ms(40);
+        check(main_on(P, D2, 2) && fl(D2, 2) == A3L_TIE && ui.a3_st == 3, "OCT- + a key: a tie in step 3; on to St. 4");
+        tap_key(BLACK_KEY[0]);
+        check(main_on(P, D2, 3) && snote(P, D2, 3) == 53u + BLACK_KEY[0] + 12u * (ui.koct - 3u) && ui.a3_st == 4, "a black key is a note too (step 4)");
+        slow(EN_K2, 3);
+        check(ui.a3_st == 7 && !main_on(P, D2, 4) && !main_on(P, D2, 5) && !main_on(P, D2, 6), "Step three up: St. 8, the steps passed left empty (rests)");
+        slow(EN_K2, -7);
+        turn(EN_K3, -1);
+        check(ui.a3_st == 0 && !fl(D2, 0) && snote(P, D2, 0) == n0, "Step back to St. 1, Accent off: that step's accent off, its note kept");
+        tap_key(WHITE_KEY[2]);
+        check(snote(P, D2, 0) == n1 && !fl(D2, 0) && ui.a3_st == 1, "a key there: the step's note replaced");
+        ui.a3_st = 15;
+        tap_key(WHITE_KEY[0]);
+        check(main_on(P, D2, 15) && ui.a3_st == 0, "after the last step: St. 1 again");
+        ui.force = 1; run_ms(120);
+        shot("step-keyboard");
+    }
+    press(B_REC);
+    check(!sq.rec && !a3_stepkb(), "REC off: the keys play again");
+    btns |= 1u << B_OCTDN; web_buttons(btns); run_ms(40);
+    press(B_EDIT);
+    btns &= ~(1u << B_OCTDN); web_buttons(btns); run_ms(40);
+    check(ui.mode != M_KEYS && !ui.kplay, "SHIFT + EDIT again: KEYS off");
     /* ---- the 303's MODEL page ---- */
     press(B_HOME);
     press(B_EDIT);
