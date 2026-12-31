@@ -311,6 +311,9 @@ int main(int argc, char **argv)
         turn(EN_K1, 1);
         check(par[A3_DV_PAR(12u, D2)] == A3_DV_ON && par[A3_DV_PAR(0, D2)] == 30u && par[A3_DV_PAR(7u, D2)] == 2u, "on again: as they were left");
         check(sect_half_used(0, S_FILTER, 0) && sect_par(0, S_FM, 0, 0) == LXR_PAGES[0][S_FM][8], "D1 (LXR): its FILTER and FM pages as Elixir's");
+        for (bad = 0, i = 0; i < 13u; i++)
+            bad += par_unheard(D2, A3_DV_PAR(i, D2)) != 2u;
+        check(!bad && !par_unheard(0, A3_DV_PAR(3u, 0)), "dEVILish's 13 places read as unheard on the 303 track (SPELLS and WANDER skip them); on D1 they are the LXR's");
     }
     /* ---- RUMBLE: a model of Drum 1 (LXRACK's DR): the LXR kick and its rumble ---- */
     {

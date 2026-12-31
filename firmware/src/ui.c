@@ -360,7 +360,8 @@ static uint32_t sect_par(uint32_t t, uint32_t s, uint32_t h, uint32_t k)
 static int aeg_heard(uint32_t t)
 {
     uint32_t v = track_voice(t), m = par[PAR_MODEL1 + v];
-    return m == MD_EN || m == MD_NOISE || (v <= 2u && m >= MD_PL0 && m < MD_MC0 && !PE_ENV[m - MD_PL0]);
+    return (m == MD_EN && !FMONACID) || m == MD_NOISE ||   /* (FMOnAcid: MD_EN is the 303: its own VCA) */
+           (v <= 2u && m >= MD_PL0 && m < MD_MC0 && !PE_ENV[m - MD_PL0]);
 }
 /* 0.19: a model making its own sound on track t's voice (Plaits, MICRO, Rings not struck by the voice): its OSC page
  * (but COARSE, FINE: the model's pitch), FM, TRANSIENT and AMP EG unheard (0.25: but aeg_heard's). 0: heard; 1: not now, but morphing would
@@ -382,11 +383,12 @@ static uint32_t lxr_unheard(uint32_t t)
 }
 static uint32_t par_unheard(uint32_t t, uint32_t p)  /* (one of those knobs: lxr_unheard's, else 0) */
 {
-    static const uint8_t S[4] = {S_OSC, S_FM, S_CLICK, S_AEG};
+    static const uint8_t S[5] = {S_OSC, S_FM, S_CLICK, S_AEG, S_FILTER};
     uint32_t u = lxr_unheard(t), i, k;
     if (!u || !p)
         return 0;
-    for (i = 0; i < 4u; i++)
+    for (i = 0; i < (A3_ON(track_voice(t)) ? 5u : 4u); i++)   /* (FMOnAcid: a 303 has no LXR filter either: SPELLS
+                                                      * and WANDER leave those knobs, where dEVILish lives, alone) */
         for (k = 8; k < 16u; k++)
             if (LXR_PAGES[track_page(t)][S[i]][k] == p)
                 return (S[i] == S_OSC && k <= 9u) || (S[i] == S_AEG && aeg_heard(t)) ? 0u : u;
