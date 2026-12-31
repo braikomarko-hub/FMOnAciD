@@ -97,6 +97,7 @@ static int16_t flt_line[NVOICE][FLT_LINE] RAMBUF;   /* 28: the COMB filter's lin
 #include "ensemble.c"                               /* (0.25: ENSEMBLE, on every voice) */
 #include "noise.c"                                  /* (1.0, 10c: NOISE, on every voice) */
 #if FMONACID
+#include "rumble.c"                                  /* (FMOnAcid: LXRACK's rumble, on Drum 1) */
 #include "acid303_voice.c"                           /* (FMOnAcid: the TB-303 voice, Drum 1-3) */
 #endif
 #include "tblpack.c"                                /* (22: the packed tables: after every header that has some) */
@@ -318,6 +319,9 @@ static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
     modnode_update(&velo_mod[vi], (int32_t)(vel * 65536u / 127u));
     v->velo = (int32_t)(vel * 32768u / 127u);
 #if FMONACID
+    if (vi == 0u && rum_on)                          /* (FMOnAcid: Drum 1 on RUMBLE: the rumble starts over; SUB's
+                                                      * sine at the note the kick is hit at) */
+        rum_trigger((uint32_t)clamp32((int32_t)(v->osc.midi_freq >> 8) + (int32_t)note - (int32_t)SEQ_DEFAULT_NOTE, 0, 96));
     if (A3_ON(vi)) {                                 /* (FMOnAcid: the 303's START; nothing of the LXR's voice) */
         a3v_trigger(vi, note);
         v->choking = 0;
@@ -642,6 +646,10 @@ shape:
         v->vol_s += div100((v->vol << 9) - v->vol_s);
         buf[i] = (int16_t)((buf[i] * (v->vol_s >> 9)) >> 15);
     }
+#if FMONACID
+    if (vi == 0u && rum_on)                          /* (Drum 1 on RUMBLE: the kick gives way, its rumble is added) */
+        rum_block(buf);
+#endif
 }
 
 /* 24: SN, CY, HH on MICRO: its sound for the voice's own, then the filter, the volume (and velocity: VOL MOD; not the

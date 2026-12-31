@@ -999,6 +999,9 @@ static void seq_tempo_changed(void)                  /* BPM (or MIDI's) -> the t
 {
     uint32_t x10 = sq.sync_ext ? (sq.bpm_ext_x10 ? sq.bpm_ext_x10 : 1200u) : seq_bpm() * 10u;
     sq.tick_q16 = (uint32_t)(((uint64_t)FS * 60u * 10u << 16) / (uint32_t)(x10 * 96u));
+#if FMONACID
+    rum_tempo = x10 * 24u / 10u;                     /* (the rumble's 16ths: BPM x 24) */
+#endif
     if (seq_bpm_x10 != x10) {
         seq_bpm_x10 = x10;
         fx_tempo(x10);                               /* (21b: a synced delay) */

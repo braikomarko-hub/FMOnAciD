@@ -8,7 +8,7 @@
 #ifndef FMONACID
 #define FMONACID 1
 #endif
-#define FMONACID_VERSION "0.1"                       /* its own version; its package identity is FM-1_303XXYYZZ
+#define FMONACID_VERSION "0.2"                       /* its own version; its package identity is FM-1_303XXYYZZ
                                                       * (tools/build.py), not Elixir's FM-1_359.. */
 #if FMONACID
 #define MDL_T(vi) 0u                                 /* a Rings or Plaits model playing on D1-D3 */

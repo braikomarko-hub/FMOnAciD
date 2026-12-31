@@ -499,7 +499,7 @@ static const char *model_line(uint32_t m, uint32_t v)
         "", "Bells, bars, plates", "A plucked string", "Glassy, metallic FM",
         "Two analog oscillators", "A folded wave", "Two-operator FM", "A cloud of grains",
         "A sum of harmonics", "Wavetables", "A four-note chord", "A speaking voice",
-        "Eight saws", "Colored noise", ELIXIR_PARTICLE ? "Dust through resonators" : "Rain on tuned bells",
+        "Eight saws", FMONACID ? "The kick, and a rumble of it" : "Colored noise", ELIXIR_PARTICLE ? "Dust through resonators" : "Rain on tuned bells",
         "An inharmonic string", "", "An analog kick", "An analog snare", "An analog hat",
         "A click or a doublet", "A train of clicks", "Crunchy, held noise", "LFSR bits",
         "A burst of noise", "Noise and a click", "A resonant grain", "A crackle of dust",
@@ -715,6 +715,13 @@ static int pl_card(char *b, uint32_t n, uint32_t p, uint32_t v)
     uint32_t vi = (p - PAR_MDECAY1) % 6u, r = (p - PAR_MDECAY1) / 6u;
     if (p >= PAR_MDECAY1 && p < PAR_LFOMODE1 && EN_ON(vi))   /* (0.25: ENSEMBLE's) */
         return en_card(b, n, r, v);
+#if FMONACID
+    if (p >= PAR_MDECAY1 + 30u && p < PAR_MDECAY1 + 36u && vi == 0u && rum_on) {   /* (RUMBLE's STYL by name) */
+        static const char *const SN[9] = {"WASH", "ROLL", "LIMP", "TRIP", "REV", "FAST", "OFFB", "SUB", "SWEL"};
+        put_str(b, SN[rum_sty_of(v > 127u ? 127u : v)], n);
+        return 1;
+    }
+#endif
     if (p >= PAR_MDECAY1 && p < PAR_LFOMODE1 && NZ_ON(vi))   /* (1.0: NOISE's) */
         return nz_card(b, n, r, v);
     if (p < PAR_MDECAY1 || p >= PAR_MPOS1 || vi >= 3u || MI_T(vi))
@@ -765,7 +772,7 @@ static void viz_model(void)
     uint32_t v = track_voice(ui.track), m = sv(S_MODEL, 0, 0), a = 0, b = 0, c = 0;
     int over = v <= 2u && mdl[v].want && !MDL_T(v);   /* 0.15: over the models' limit (rings.c model_limit) */
     m = m < NMODEL ? m : 0u;
-    vz_panel(over ? "" : m ? (m <= 3u ? "RINGS RESONATOR" : m == MD_NOISE ? "NOISE SOURCE" : m == MD_CLOUD ? "GRANULAR"
+    vz_panel(over ? "" : m ? (m <= 3u ? "RINGS RESONATOR" : m == MD_NOISE ? (FMONACID ? "KICK + RUMBLE" : "NOISE SOURCE") : m == MD_CLOUD ? "GRANULAR"
                               : !ELIXIR_PARTICLE && m == MD_RAIN ? "RESONATOR"
                               : m <= 19u ? "PLAITS ENGINE"
                               : m == MD_EN ? (FMONACID ? "303 BASS LINE" : "ENSEMBLE OSCILLATOR") : "MICROSOUND")

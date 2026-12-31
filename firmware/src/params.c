@@ -83,7 +83,7 @@ static const char *const L_XMODE[] = {"DUCK", "FILTER", "RING"};
 static const char *const L_CHOKE[] = {"OFF", "1", "2", "3", "4"};
 static const char *const L_MODEL[] = {"LXR", "MODAL", "STRING", "FM",   /* (0.9: Rings' models, rings.c) */
                                       "P VA", "P WSHAPE", "P FM", "CLOUD", "P ADDTV", "P WTABLE", "P CHORD",
-                                      "P SPEECH", "P SWARM", "NOISE", ELIXIR_PARTICLE ? "P PARTCL" : "RAIN",
+                                      "P SPEECH", "P SWARM", FMONACID ? "RUMBLE" : "NOISE", ELIXIR_PARTICLE ? "P PARTCL" : "RAIN",
                                       "P STRING", "P MODAL", "P BD",
                                       "P SD", "P HH",   /* (0.15: Plaits' engines, plaits.c; 1.0: P MODAL dropped,
                                                       * never shown; NOISE, noise.c, in P NOISE's number; CLOUD,
@@ -220,6 +220,14 @@ static const char *pl_knob_name(uint32_t p, uint32_t which)
                                             {"Detune", "Ensemble", "det", "Detune"}, {"Scale", "Ensemble", "scl", "Scale"}};
         return E[(p - PAR_MDECAY1) / 6u][which];
     }
+#if FMONACID
+    if (vi == 0u && rum_on) {                        /* (FMOnAcid: Drum 1 on RUMBLE: LXRACK's DR page) */
+        static const char *const R[6][4] = {{"RUMB", "Rumble", "rum", "Rumble"}, {"LEN", "Rumble", "len", "Length"},
+                                            {"SPCE", "Rumble", "spc", "Space"}, {"PTCH", "Rumble", "pit", "Pitch"},
+                                            {"TONE", "Rumble", "ton", "Tone"}, {"STYL", "Rumble", "sty", "Style"}};
+        return R[(p - PAR_MDECAY1) / 6u][which];
+    }
+#endif
     if (NZ_ON(vi)) {                                 /* (1.0: NOISE's) */
         static const char *const Z[4][4] = {{"Color", "Noise", "col", "Color"}, {"Rate", "Noise", "rat", "Rate"},
                                             {"Env", "Noise", "env", "EnvAmt"}, {"-", "Noise", "-", "-"}};

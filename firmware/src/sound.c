@@ -249,7 +249,8 @@ static uint32_t par_max_k(uint32_t p)
 static inline int model_ok(uint32_t vi, uint32_t md)
 {
 #if FMONACID                                         /* (FMOnAcid: the LXR's engine alone) */
-    return md == 0u || (vi <= 2u && md == MD_EN);    /* (.. and the 303, in ENSEMBLE's number, on Drum 1-3) */
+    return md == 0u || (vi <= 2u && md == MD_EN) ||  /* (.. and the 303, in ENSEMBLE's number, on Drum 1-3; ..) */
+           (vi == 0u && md == MD_NOISE);             /* (.. and RUMBLE, in NOISE's, on Drum 1: rumble.c) */
 #else
     return (ELIXIR_WTABLE || md != MD_PL0 + PE_WTBL) && md != MD_PMODAL &&
            (vi <= 2u || md == 0u || md == MD_NOISE || (md >= MD_MC0 && md < NMODEL));
@@ -770,6 +771,8 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         eno[vi].on = md == MD_EN;                     /* (0.25: ENSEMBLE, every voice, not counted either) */
 #if FMONACID
         a3v_set(vi, md == MD_EN);                     /* (FMOnAcid: the 303 there) */
+        if (vi == 0u)
+            rum_set(md == MD_NOISE);                  /* (.. the rumble on Drum 1) */
 #endif
         nzo[vi].on = md == MD_NOISE;                  /* (1.0: NOISE, the same) */
         if (vi <= V_DRUM3) {
@@ -828,6 +831,8 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
             en_knob(vi, (p - PAR_MDECAY1) / 6u, v);   /* (0.25: ENSEMBLE's) */
 #if FMONACID
             a3v_knob(vi, (p - PAR_MDECAY1) / 6u, v);  /* (FMOnAcid: the 303's CUT RES ENV DEC ACC WAVE) */
+            if (vi == 0u)
+                rum_knob((p - PAR_MDECAY1) / 6u, v);  /* (.. the rumble's RUMB LEN SPCE PTCH TONE STYL) */
 #endif
             nz_knob(vi, (p - PAR_MDECAY1) / 6u, v);   /* (1.0: NOISE's) */
             switch ((p - PAR_MDECAY1) / 6u) {

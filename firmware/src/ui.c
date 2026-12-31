@@ -370,6 +370,8 @@ static uint32_t lxr_unheard(uint32_t t)
     uint32_t v = track_voice(t), m = par[PAR_MODEL1 + v], e = PAR_MEXC1 + v;
     if (A3_ON(v))                                    /* (FMOnAcid: the 303: nothing of the LXR's voice sounds) */
         return 2;
+    if (FMONACID && m == MD_NOISE)                   /* (.. RUMBLE: the LXR's kick, all of it) */
+        return 0;
     if (!m || m >= NMODEL || (v <= 2u && mdl[v].want && !MDL_T(v)))   /* (over the models' limit: the LXR's) */
         return 0;
     if (m <= 3u && v <= 2u && par[e])
@@ -2048,6 +2050,15 @@ static void vp_set(uint32_t p, uint32_t v)
         return;
     }
     case VP_A3_LAYER: ui.a3_layer = (uint8_t)v; ui.force = 1; return;
+    case PAR_MODEL1:                                 /* (Drum 1 turned to RUMBLE: its knobs at LXRACK's middle, WASH) */
+        if (v == MD_NOISE && par[PAR_MODEL1] != MD_NOISE) {
+            uint32_t k;
+            for (k = 0; k < 5u; k++)
+                par_set(PAR_MDECAY1 + 6u * k, 64);
+            par_set(PAR_MDECAY1 + 30u, 0);
+        }
+        par_set(p, v);
+        return;
     case VP_DV ... VP_DV_LAST: {                     /* (the first touch sets the twelve to the TB-303's) */
         uint32_t i = p - VP_DV, t = ui.track, k, on = par[A3_DV_PAR(12u, t)];
         if (on != A3_DV_ON && on != A3_DV_SET) {

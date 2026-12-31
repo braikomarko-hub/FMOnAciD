@@ -41,7 +41,7 @@ static void a3v_knobs(uint32_t vi)
         a3_tap_ev(vi, 3, (int32_t)K[i], a3_kraw[vi][i], 0, 0);
     }
 }
-static void a3v_knob(uint32_t vi, uint32_t which, uint32_t v)
+static __attribute__((noinline)) void a3v_knob(uint32_t vi, uint32_t which, uint32_t v)
 {
     if (vi > 2u || which > 5u)
         return;
@@ -49,7 +49,7 @@ static void a3v_knob(uint32_t vi, uint32_t which, uint32_t v)
     if (a3_on[vi] && which < 4u)
         a3v_knobs(vi);
 }
-static void a3v_set(uint32_t vi, int on)             /* the model picked or left */
+static __attribute__((noinline)) void a3v_set(uint32_t vi, int on)             /* the model picked or left */
 {
     if (vi > 2u || a3_on[vi] == (uint8_t)(on != 0))
         return;
