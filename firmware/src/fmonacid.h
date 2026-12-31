@@ -21,4 +21,17 @@
 #define EN_ON(vi) (eno[vi].on)
 #define NZ_ON(vi) (nzo[vi].on)
 #endif
+/* FMOnAcid: the order the tracks are shown and keyed in: the drums, then Drum 2 and Drum 3 (the two 303 tracks) last.
+ * TRK_AT: place (a grid row, a black key 1-7) -> track; TRK_POS: track -> place.  FMONACID_ORDER 0: Elixir's order.
+ * (PERF's white keys 1-7, the rolls, keep Elixir's order: they are labelled.) */
+#ifndef FMONACID_ORDER
+#define FMONACID_ORDER FMONACID
+#endif
+#if FMONACID_ORDER
+static const uint8_t TRK_AT[7] = {0, 3, 4, 5, 6, 1, 2};
+static const uint8_t TRK_POS[7] = {0, 5, 6, 1, 2, 3, 4};
+#else
+static const uint8_t TRK_AT[7] = {0, 1, 2, 3, 4, 5, 6};
+static const uint8_t TRK_POS[7] = {0, 1, 2, 3, 4, 5, 6};
+#endif
 #endif

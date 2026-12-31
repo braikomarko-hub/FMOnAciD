@@ -343,14 +343,14 @@ static void draw_labels(void)
         return;
     cv_begin(GRID_X, NTRACK * ROW_H, T_BG);
     for (t = 0; t < NTRACK; t++) {
-        int32_t y = (int32_t)t * ROW_H;
+        int32_t y = (int32_t)TRK_POS[t] * ROW_H;        /* (FMOnAcid: its row) */
         int muted = (seq_mutes() >> t) & 1u, flash = fm1_ms - ui.flash_ms[t] < 90u;
         uint16_t c = muted ? T_DIM : TRACK_COL[t];
         if (t == ui.track) {
             cv_rrect(2, y + 1, 27, ROW_H - 2, 3, c, T_BG);
-            cv_text_in(2, y + CAP_IN(S, ROW_H), 27, &AF_S, VOICE_SHORT[t], RGB(12, 12, 12), c);
+            cv_text_in(2, y + CAP_IN(S, ROW_H), 27, &AF_S, A3_ON(t) ? "303" : VOICE_SHORT[t], RGB(12, 12, 12), c);
         } else {
-            cv_text_in(2, y + CAP_IN(S, ROW_H), 27, &AF_S, VOICE_SHORT[t], c, T_BG);
+            cv_text_in(2, y + CAP_IN(S, ROW_H), 27, &AF_S, A3_ON(t) ? "303" : VOICE_SHORT[t], c, T_BG);
         }
         if (flash && !muted)
             cv_rect(0, y + 4, 2, ROW_H - 8, T_ACCENT);
@@ -431,7 +431,7 @@ static void draw_col(uint32_t c)
     cv_begin(CELL_W, NTRACK * ROW_H, bg);
     for (t = 0; t < NTRACK; t++) {
         const pattern_t *pt = view_pat(t);
-        int32_t y = (int32_t)t * ROW_H;
+        int32_t y = (int32_t)TRK_POS[t] * ROW_H;        /* (FMOnAcid: its row) */
         const step_t *x = &pt->step[t][st];
         int on = main_on(pt, t, st), in = st < track_len(pt, t), muted = (seq_mutes() >> t) & 1u;
         int play = sq.running && sq.idx[t] == (int8_t)st;
@@ -822,7 +822,7 @@ static void draw_trp(int32_t y0)
     for (i = 0; i < NTRACK; i++) {                   /* (each track, a row) */
         int on = (sq.trmask >> i) & 1u;
         if (on || sq.trp[i])
-            cv_rect(6 + (sq.trp[i] + 7) * 14 + 1, 76 + (int32_t)i * 4, 10, 3, on ? TRACK_COL[i] : T_DIM);
+            cv_rect(6 + (sq.trp[i] + 7) * 14 + 1, 76 + (int32_t)TRK_POS[i] * 4, 10, 3, on ? TRACK_COL[i] : T_DIM);
     }
     cv_text(6, 112, &AF_S, sq.trdue ? (sq.trwhen == 2u ? "ON THE NEXT BAR" : "ON THE NEXT BEAT")
                                     : "BLACK: TRACKS  WHITE: DEGREES", sq.trdue ? T_ACCENT : T_MID);
@@ -1052,7 +1052,7 @@ static void draw_perf_page(int32_t y0)
         cv_text_r(234, 98, &AF_S, m, ui.mk_pend ? T_MID : ed ? T_ACCENT : T_TEXT, T_BG);
     } else if (perf_dens()) {                        /* 19d: the tracks DENSITY moves (left out: struck through) */
         for (i = 0; i < NTRACK; i++) {
-            int32_t x = 6 + (int32_t)i * 33;
+            int32_t x = 6 + (int32_t)TRK_POS[i] * 33;
             int out = (pfs.dex >> i) & 1u;
             cv_text(x + 4, 98, &AF_S, VOICE_SHORT[i], out ? T_DIM : TRACK_COL[i]);
             if (out)
@@ -1205,7 +1205,7 @@ static void draw_keys_fold(void)
             cv_rect(key_x(k) + 4, 60, 5, 2, held ? RGB(12, 12, 12) : T_THEME);
     }
     for (k = 0; k < NTRACK; k++) {
-        uint32_t x = (uint32_t)key_x(BLACK_KEY[k]);
+        uint32_t x = (uint32_t)key_x(BLACK_KEY[TRK_POS[k]]);
         cv_rect((int32_t)x + 8, 6, 11, 40, T_BG);
         cv_rrect((int32_t)x + 9, 6, 9, 39, 2, TRACK_COL[k], T_BG);
         if (k != ui.track)
@@ -1960,7 +1960,7 @@ static void draw_crumbs(void)
             cv_text(8, 4 + CAP_IN(S, 13), &AF_S, "KNOB: ALL TRACKS   TRACK KEY: COPY", T_ACCENT);
         } else {
             for (i = 0; i < NTRACK; i++)
-                cv_text(8 + (int32_t)i * 18, 4 + CAP_IN(S, 13), &AF_S, VOICE_SHORT[i],
+                cv_text(8 + (int32_t)TRK_POS[i] * 18, 4 + CAP_IN(S, 13), &AF_S, VOICE_SHORT[i],
                         (kset.caout >> i) & 1u ? T_DIM : TRACK_COL[i]);
             cv_text(138, 4 + CAP_IN(S, 13), &AF_S, ca_rm ? "OCT-: REVERT" : "LET GO: ASKS", T_ACCENT);
         }

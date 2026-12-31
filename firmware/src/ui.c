@@ -3601,13 +3601,14 @@ static void white_up(uint32_t w)
 static void black_down(uint32_t k)
 {
     pattern_t *pt = shown_pat();
+    uint32_t kt = k < NTRACK ? TRK_AT[k] : k;        /* (FMOnAcid: the track at that key) */
     if (keys_fold()) {                               /* (after 1.4.3) in the scale: 1-7 the track, played (SHIFT: accent) */
         if (k < NTRACK) {
-            track_select(k);
+            track_select(kt);
             if (ui.shift)
                 ui.shift_used = 1;
             if (!(kset.caout & KS_QUIET))
-                key_note_post(k, tb_note(k), ui.shift ? key_acc : key_vel, KF_REC);
+                key_note_post(kt, tb_note(kt), ui.shift ? key_acc : key_vel, KF_REC);
         }
         return;
     }
@@ -3616,7 +3617,7 @@ static void black_down(uint32_t k)
         return;
     }
     if (k < NTRACK) {
-        uint32_t t = k;
+        uint32_t t = kt;
         if (ca_keys()) {                             /* 1.0 Phase 17: Control All on: the track out / in */
             ca_out_key(t);
             return;
@@ -4263,8 +4264,8 @@ static void ui_input(void)
         ui.kkey = 0xFF;
     }
     if ((n = panel_enc(EN_ALGO)) != 0 && !ui_asking()) {
-        int32_t t = clamp32((int32_t)ui.track + n, 0, NTRACK - 1);
-        track_select((uint32_t)t);
+        int32_t t = clamp32((int32_t)TRK_POS[ui.track < NTRACK ? ui.track : 0u] + n, 0, NTRACK - 1);
+        track_select(TRK_AT[t]);                     /* (FMOnAcid: by its place) */
     }
     if ((n = panel_enc(EN_SELECT)) != 0 && !ui_asking()) {
         if (ui.clear_open) {
@@ -4408,7 +4409,7 @@ static void ui_leds(void)
             led_put(k % nd8 == 0u ? nm : nd, id, 1);
         }
         for (k = 0; k < NTRACK; k++) {
-            uint32_t id = 14u + BLACK_KEY[k];
+            uint32_t id = 14u + BLACK_KEY[TRK_POS[k]];
             led_put(nl, id, k == ui.track || fm1_ms - ui.flash_ms[k] < 70u);
             led_put(nd, id, 1);
         }
@@ -4480,7 +4481,7 @@ static void ui_leds(void)
         }
     }
     for (k = 0; k < NTRACK && !keys_live(); k++) {   /* the voice keys */
-        uint32_t id = 14u + BLACK_KEY[k];
+        uint32_t id = 14u + BLACK_KEY[TRK_POS[k]];
         int muted = ((perf_dens() ? pfs.dex : seq_mutes()) >> k) & 1u, flash = fm1_ms - ui.flash_ms[k] < 70u;
         if (perf_spells()) {                         /* (32: SPELLS: lit, the targets) */
             led_put(nl, id, (sp.tracks >> k) & 1u);
