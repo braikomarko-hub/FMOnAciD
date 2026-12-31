@@ -82,9 +82,14 @@ def seq(evf, rawf):
     first = next(i for i, e in enumerate(E) if e[1] == 0)
     t0 = E[first][0]
     names = {v: k for k, v in KIDX.items()}
-    ev = dict(freq_hz=65.40639132514966, retrig=[], slides=[], gate_off=[], knobs=[], dfon=0)
+    ev = dict(freq_hz=65.40639132514966, retrig=[], slides=[], gate_off=[], knobs=[], dfon=0, df=list(m.DF_NEUTRAL))
+    def knob(d, i, v):                                # 0..5 the six; 6..17 dEVILish's twelve; 18 its switch
+        if i < 6: d[names[i]] = v
+        elif i < 18: d['df'] = list(d['df']); d['df'][i - 6] = v
+        else: d['dfon'] = v
     for e in E[:first]:                               # the knobs as they stand at the first note
-        if e[1] == 3: ev[names[e[2]]] = e[3]
+        if e[1] == 3: knob(ev, e[2], e[3])
+    cur = dict(df=list(ev['df']), dfon=ev['dfon'])
     assert E[first][2] == 0, 'the first note must be the base note (the model starts at pitch 0)'
     ev['acc'] = E[first][3]; ev['wave'] = E[first][5]
     assert (ev['acc'] > 0) == bool(E[first][4])
@@ -100,7 +105,14 @@ def seq(evf, rawf):
             if any(x[0] == e[0] and x[1] == 0 for x in rest[i + 1:]):   # a note after it at the same position reopens
                 dropped += 1
             else: ev['gate_off'].append(t)
-        elif e[1] == 3: ev['knobs'].append((t, {names[e[2]]: e[3]}))
+        elif e[1] == 3 and t == 0:                    # with the first note, before its control step: the start's
+            knob(ev, e[2], e[3]); knob(cur, e[2], e[3])
+        elif e[1] == 3:
+            kd = {}
+            knob(cur, e[2], e[3])
+            if e[2] < 6: kd[names[e[2]]] = e[3]
+            kd['df'] = list(cur['df']); kd['dfon'] = cur['dfon']
+            ev['knobs'].append((t, kd))
     assert all(t > 0 for t, _ in ev['knobs'])
     ev['nsamp'] = len(y) - t0
     ref = m.render_engine(ev, cs='int')
@@ -108,7 +120,8 @@ def seq(evf, rawf):
     bad = int(np.count_nonzero(ref != out))
     tail = int(np.abs(out[-44100:]).max())
     print('acid303 seq: first note at %d, %d notes, %d slides, %d gate ends (%d dropped: a note at the same position), '
-          '%d knob moves' % (t0, 1 + len(ev['retrig']), len(ev['slides']), len(ev['gate_off']), dropped, len(ev['knobs'])))
+          '%d knob moves; dEVILish at the start %s %s' % (t0, 1 + len(ev['retrig']), len(ev['slides']), len(ev['gate_off']),
+                                                         dropped, len(ev['knobs']), 'on' if ev['dfon'] else 'off', ev['df']))
     print('acid303 seq: %d samples, %d different; before the first note max |y| %d; last second max |y| %d; peak %d'
           % (len(out), bad, int(np.abs(y[:t0]).max()) if t0 else 0, tail, int(np.abs(out).max())))
     return 1 if bad or tail else 0

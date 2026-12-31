@@ -68,7 +68,7 @@ enum { VP_BASE = 0x400, VP_NONE = VP_BASE, VP_IO_TYPE, VP_IO_SLOT, VP_NAME_POS, 
        VP_GTAKES,                                    /* (0.24: what the global channel takes) */
        VP_DJRESO, VP_RMUTE,                          /* (0.24.3: the DJ filter's resonance; the remote's mute, solo) */
        VP_MVOL, VP_MOUT, VP_MOUT_LAST = VP_MOUT + NTRACK - 1,   /* (1.0: the master volume; a track's MIDI out) */
-       VP_A3_NOTE, VP_A3_ACC, VP_A3_SLD, VP_A3_LAYER, VP_A3_ST,   /* (FMOnAcid: a 303 step's note, accent, slide; the grid's layer) */
+       VP_A3_NOTE, VP_A3_ACC, VP_A3_SLD, VP_A3_LAYER, VP_A3_ST, VP_DV, VP_DV_LAST = VP_DV + 12,   /* (FMOnAcid: a 303 step's note, accent, slide; the grid's layer) */
        VP_TD, VP_TD_LAST = VP_TD + NTRACK - 1,       /* (1.0: the remote's DENSITY a track: seq.c sq.tdens) */
        VP_STRETCH, VP_REALIGN,                       /* (1.0: TIME STRETCH, a track's; when the tracks realign) */
        VP_DJTYPE,                                    /* (1.0: the DJ filter's type, perform.c DJT_*) */
@@ -343,6 +343,8 @@ static uint32_t sect_par_raw(uint32_t t, uint32_t s, uint32_t h, uint32_t k)
 static uint32_t sect_par(uint32_t t, uint32_t s, uint32_t h, uint32_t k)
 {
     uint32_t v = track_voice(t);
+    if (A3_ON(v) && (s == S_FILTER || s == S_AEG))   /* (FMOnAcid: the 303 has its own filter and VCA) */
+        return 0;
     if (s == S_FILTER && h == 1u && !flt_char(par[PAR_FILTER_TYPE_1 + v] + 1u))
         return 0;                                    /* (1.0: FILTER X: the character types' alone) */
     if (s == S_MODEL && MI_T(v) && h == 1u)
@@ -366,6 +368,8 @@ static int aeg_heard(uint32_t t)
 static uint32_t lxr_unheard(uint32_t t)
 {
     uint32_t v = track_voice(t), m = par[PAR_MODEL1 + v], e = PAR_MEXC1 + v;
+    if (A3_ON(v))                                    /* (FMOnAcid: the 303: nothing of the LXR's voice sounds) */
+        return 2;
     if (!m || m >= NMODEL || (v <= 2u && mdl[v].want && !MDL_T(v)))   /* (over the models' limit: the LXR's) */
         return 0;
     if (m <= 3u && v <= 2u && par[e])
@@ -408,6 +412,14 @@ static pattern_t *shown_pat(void);
  * shown (St. n) and goes to the next; OCT- held: a tie. Accent and Slide turn the step just written (or the one the
  * Step knob went to) */
 static int a3_stepkb(void) { return ui.mode == M_KEYS && sq.rec && !sq.running && A3_ON(ui.track); }
+/* dEVILish's pages on a 303 track: FM's and TRANSIENT's sections (their LXR knobs are not heard there).  The knob on
+ * place k of half h (-1: none): the switch, OVDR FM TRCK / VDEC SLID ADEC SATK // SWP SPD MUFF CUTX / ENVX */
+static int32_t a3_dv_at(uint32_t s, uint32_t h, uint32_t k)
+{
+    static const int8_t L[4][4] = {{12, 0, 1, 2}, {3, 4, 5, 6}, {7, 8, 9, 10}, {11, -1, -1, -1}};
+    return s == S_FM ? L[h & 1u][k & 3u] : s == S_CLICK ? L[2u + (h & 1u)][k & 3u] : -1;
+}
+static int a3_dv_sect(uint32_t t, uint32_t s) { return t < 3u && A3_ON(t) && (s == S_FM || s == S_CLICK); }
 static uint32_t a3_target(void)
 {
     if (ui.mode == M_KEYS)
@@ -416,10 +428,13 @@ static uint32_t a3_target(void)
 }
 #else
 static int a3_stepkb(void) { return 0; }
+static int a3_dv_sect(uint32_t t, uint32_t s) { (void)t; (void)s; return 0; }
 #endif
 static int sect_half_used(uint32_t t, uint32_t s, uint32_t h)
 {
     uint32_t k;
+    if (a3_dv_sect(t, s))                            /* (FMOnAcid: dEVILish's two sections, two halves each) */
+        return 1;
     for (k = 0; k < 4u; k++) {
         uint32_t p = sect_par(t, s, h, k);
         if (p && p != PAR_NONE && par_unheard(t, p) < 2u)   /* (0.19: a model's own sound: not its unheard pages) */
@@ -780,6 +795,15 @@ static void page_params(uint16_t out[4])
 #endif
     switch (ui.mode) {
     case M_SOUND:
+#if FMONACID
+        if (a3_dv_sect(ui.track, ui.sect)) {
+            for (k = 0; k < 4u; k++) {
+                int32_t d = a3_dv_at(ui.sect, ui.half, k);
+                out[k] = (uint16_t)(d < 0 ? VP_NONE : VP_DV + (uint32_t)d);
+            }
+            return;
+        }
+#endif
         for (k = 0; k < 4u; k++) {
             uint32_t q = sect_par(ui.track, ui.sect, ui.half, k);
             out[k] = (uint16_t)(q ? q : VP_NONE);
@@ -1564,6 +1588,14 @@ static uint32_t vp_get(uint32_t p)
     }
     case VP_A3_LAYER: return ui.a3_layer;
     case VP_A3_ST: return ui.a3_st;
+    case VP_DV ... VP_DV_LAST: {
+        uint32_t i = p - VP_DV, x = par[A3_DV_PAR(i, ui.track)], on = par[A3_DV_PAR(12u, ui.track)];
+        if (i == 12u)
+            return x == A3_DV_ON;
+        if (on != A3_DV_ON && on != A3_DV_SET)       /* (never set: the TB-303's values shown) */
+            return A3_NEUTRAL[i];
+        return x > vp_max(p) ? vp_max(p) : x;
+    }
 #endif
     case VP_FX_SUB:
         return fx.type == FX_DRIVE ? par[PAR_FX_DIST_TYPE] : fx.type == FX_RING ? par[PAR_FX_WAVE]
@@ -1787,6 +1819,7 @@ static uint32_t vp_max(uint32_t p)
     case VP_A3_ACC: case VP_A3_SLD: return 1;
     case VP_A3_LAYER: return 2;
     case VP_A3_ST: return track_len(shown_pat(), ui.track) - 1u;
+    case VP_DV ... VP_DV_LAST: return p - VP_DV == 12u || p - VP_DV >= 10u ? 1u : p - VP_DV >= 7u ? 2u : 127u;
 #endif
     case VP_FX_SUB:
         return fx.type == FX_DRIVE ? 2u : fx.type == FX_RING || fx.type == FX_COMP ? 5u : 0u;
@@ -2015,6 +2048,17 @@ static void vp_set(uint32_t p, uint32_t v)
         return;
     }
     case VP_A3_LAYER: ui.a3_layer = (uint8_t)v; ui.force = 1; return;
+    case VP_DV ... VP_DV_LAST: {                     /* (the first touch sets the twelve to the TB-303's) */
+        uint32_t i = p - VP_DV, t = ui.track, k, on = par[A3_DV_PAR(12u, t)];
+        if (on != A3_DV_ON && on != A3_DV_SET) {
+            for (k = 0; k < 12u; k++)
+                par_set(A3_DV_PAR(k, t), A3_NEUTRAL[k]);
+            par_set(A3_DV_PAR(12u, t), A3_DV_SET);
+        }
+        par_set(A3_DV_PAR(i, t), i == 12u ? (v ? A3_DV_ON : A3_DV_SET) : v);
+        ui.force = 1;
+        return;
+    }
     case VP_A3_ST: ui.a3_st = ui.a3_ed = (uint8_t)v; ui.bar = (uint8_t)(v / 16u); ui.force = 1; return;
 #endif
     case VP_FX_SUB:

@@ -257,6 +257,61 @@ int main(int argc, char **argv)
     ui.force = 1;
     run_ms(120);
     shot("model-303");
+    /* ---- dEVILish: two pages on a 303 track, kept in the LXR knobs a 303 never sounds ---- */
+    {
+        static const uint8_t SS[4] = {S_FM, S_CLICK, S_FILTER, S_AEG};
+        uint8_t l[NSPG][2];
+        uint32_t v, i, j, q, n, found, bad = 0, hasfm = 0, hascl = 0, hasflt = 0;
+        for (v = 0; v < 3u; v++)
+            for (i = 0; i < 13u; i++) {
+                for (found = 0, j = 0; j < 4u; j++)
+                    for (q = 8; q < 16u; q++)
+                        found |= LXR_PAGES[v][SS[j]][q] == A3_DV_PAR(i, v);
+                bad += !found;
+                for (j = 0; j < i; j++)
+                    bad += A3_DV_PAR(j, v) == A3_DV_PAR(i, v);
+            }
+        check(!bad, "dEVILish's 13 places: each one of the track's own FM, TRANSIENT, FILTER or AMP EG knobs, no two the same");
+        check(ui.mode == M_SOUND && ui.track == D2 && A3_ON(D2), "(on Drum 2's sound pages)");
+        n = sound_pages(l);
+        for (i = 0; i < n; i++) {
+            hasfm |= l[i][0] == S_FM;
+            hascl |= l[i][0] == S_CLICK;
+            hasflt |= l[i][0] == S_FILTER || l[i][0] == S_AEG;
+        }
+        check(hasfm && hascl && !hasflt, "a 303 track's pages: dEVILish's two sections; no FILTER, no AMP EG");
+        ui.sect = S_FM; ui.half = 0; ui.force = 1; run_ms(60);
+        page_params(pp);
+        check(pp[0] == VP_DV + 12u && pp[1] == VP_DV && pp[2] == VP_DV + 1u && pp[3] == VP_DV + 2u, "dEVILish 1/2: the switch, OVDR, FM, TRCK");
+        check(vp_get(VP_DV + 12u) == 0 && vp_get(VP_DV) == 25u && vp_get(VP_DV + 3u) == 64u && vp_get(VP_DV + 5u) == 50u,
+              "never touched: off, and the TB-303's values shown (OVDR 25, VDEC 64, ADEC 50)");
+        run_ms(50);
+        check(!a3v[D2].k[A3_DFON], "the voice: dEVILish off");
+        turn(EN_K1, 1);
+        for (bad = 0, i = 0; i < 12u; i++)
+            bad += par[A3_DV_PAR(i, D2)] != A3_NEUTRAL[i];
+        check(par[A3_DV_PAR(12u, D2)] == A3_DV_ON && !bad, "the switch turned on: on, the twelve set to the TB-303's");
+        slow(EN_K2, 5);
+        run_ms(50);
+        check(par[A3_DV_PAR(0, D2)] == 30u && a3v[D2].k[A3_DFON] == 1u && a3v[D2].k[A3_DF] == 30u, "OVDR five up: 30, in the voice too");
+        ui.force = 1; run_ms(80);
+        shot("devilish-1");
+        ui.sect = S_CLICK; ui.half = 0; ui.force = 1; run_ms(60);
+        page_params(pp);
+        check(pp[0] == VP_DV + 7u && pp[3] == VP_DV + 10u, "dEVILish 2: SWP, SPD, MUFF, CUTX");
+        turn(EN_K1, 5);
+        run_ms(50);
+        check(par[A3_DV_PAR(7u, D2)] == 2u && a3v[D2].k[A3_DF + 7] == 2u, "SWP to the end: SELF (2), no further");
+        ui.force = 1; run_ms(80);
+        shot("devilish-2");
+        ui.sect = S_FM; ui.half = 0;
+        turn(EN_K1, -1);
+        run_ms(50);
+        check(par[A3_DV_PAR(12u, D2)] == A3_DV_SET && !a3v[D2].k[A3_DFON] && par[A3_DV_PAR(0, D2)] == 30u, "the switch off: the voice plain, the knobs kept");
+        turn(EN_K1, 1);
+        check(par[A3_DV_PAR(12u, D2)] == A3_DV_ON && par[A3_DV_PAR(0, D2)] == 30u && par[A3_DV_PAR(7u, D2)] == 2u, "on again: as they were left");
+        check(sect_half_used(0, S_FILTER, 0) && sect_par(0, S_FM, 0, 0) == LXR_PAGES[0][S_FM][8], "D1 (LXR): its FILTER and FM pages as Elixir's");
+    }
     printf("acid303_ui_test: %s (%d shots)\n", fails ? "FAILED" : "ok", shot_n);
     if (fails)
         printf("acid303_ui_test: %d FAILED\n", fails);

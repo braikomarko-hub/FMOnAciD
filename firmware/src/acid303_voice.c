@@ -21,6 +21,17 @@ static void a3_tap_y(uint32_t vi, const int32_t *y);
 #define a3_tap_y(vi, y) ((void)0)
 #endif
 
+/* dEVILish's twelve knobs and its switch live in the track's LXR knobs that a 303 never sounds (the kit's format is
+ * Elixir's): {the first voice's parameter, its step a voice}.  OVDR FM TRCK VDEC SLID ADEC / SATK SWP SPD MUFF CUTX
+ * ENVX, the switch (A3_DV_ON: on; A3_DV_SET: off, the knobs set; else: never set) */
+static const uint8_t A3_DVP[13][2] = {{82, 2}, {197, 1}, {209, 1}, {37, 1}, {43, 1}, {128, 1}, {49, 2},
+                                      {20, 1}, {203, 1}, {191, 1}, {134, 1}, {50, 2}, {62, 1}};
+#define A3_DV_PAR(i, vi) ((uint32_t)A3_DVP[i][0] + (uint32_t)A3_DVP[i][1] * (vi))
+#define A3_DV_ON 101u
+#define A3_DV_SET 100u
+static uint8_t a3_dvc[3][13] = {{255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255},
+                                {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255},
+                                {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}};
 static void a3v_knobs(uint32_t vi)
 {
     static const uint8_t K[4] = {A3_CUT, A3_RES, A3_ENV, A3_DEC};
@@ -45,6 +56,12 @@ static void a3v_set(uint32_t vi, int on)             /* the model picked or left
     a3_on[vi] = (uint8_t)(on != 0);
     if (on) {
         a3_reset(&a3v[vi], A3_INC0);
+        a3_tune(&a3v[vi], -16777219);             /* (C2 from the model's C3, 130.8128 Hz: TRCK's zero point) */
+        {
+            uint32_t i;
+            for (i = 0; i < 13u; i++)                 /* (the knobs again, to the fresh voice) */
+                a3_dvc[vi][i] = 255;
+        }
         a3v_knobs(vi);
         a3_tmo[vi] = a3_owned[vi] = a3_accent[vi] = 0;
     }
@@ -72,10 +89,12 @@ static void a3v_off(uint32_t vi)
 }
 /* a block: the model's y, then the shell's output stage (clamp at 2^24) one bit hotter than the Octatrack's DRIV 0
  * (>> 5: the BA662 ceiling lands at about -3.5 dBFS of the voice) */
+static void a3v_dv(uint32_t vi);                     /* (sound.c: the edit buffer is declared there) */
 static void a3v_block(uint32_t vi, int16_t *buf)
 {
     int32_t y[BLOCK];
     uint32_t i;
+    a3v_dv(vi);
     if (a3_tmo[vi] && !--a3_tmo[vi])
         a3v_off(vi);
     a3_render(&a3v[vi], y, BLOCK);

@@ -146,7 +146,8 @@ static void title_text(char *b, uint32_t n, uint32_t *pg, uint32_t *np)
             put_str(b + str_len(b), SECT_NAME[ui.sect], n - str_len(b));
         } else {
             put_str(b, morph_editing() ? "MORPH: " : "", n);   /* (1.4: the knobs edit the morph kit) */
-            put_str(b + str_len(b), SECT_NAME[ui.sect], n - str_len(b));
+            put_str(b + str_len(b), a3_dv_sect(ui.track, ui.sect) ? (ui.sect == S_FM ? "dEVILish" : "dEVILish 2")
+                                    : SECT_NAME[ui.sect], n - str_len(b));
         }
         if (z > 1u) {                                /* 29: the section's page of its pages */
             char d[8];
@@ -2513,6 +2514,12 @@ static void card_name(char *b, uint32_t n, uint32_t p)
     case VP_A3_SLD: put_str(b, "Slide", n); return;
     case VP_A3_LAYER: put_str(b, "Layer", n); return;
     case VP_A3_ST: put_str(b, "Step", n); return;
+    case VP_DV ... VP_DV_LAST: {
+        static const char *const N[13] = {"OVDR", "FM", "TRCK", "VDEC", "SLID", "ADEC", "SATK", "SWP", "SPD", "MUFF",
+                                          "CUTX", "ENVX", "dEVILish"};
+        put_str(b, N[p - VP_DV], n);
+        return;
+    }
 #endif
     case VP_MASTER: put_str(b, "Master", n); return;
     case VP_DJ: put_str(b, ui.mode == M_FX ? "Filt" : "Mst filter", n); return;   /* (FX: its page names it) */
@@ -3329,6 +3336,17 @@ static void card_value(char *b, uint32_t n, uint32_t p, uint32_t v)
     case VP_A3_SLD: put_str(b, v ? "S.On" : "S.OFF", n); return;
     case VP_A3_LAYER: put_str(b, v == 1u ? "b.ACC" : v ? "b.SLd" : "NOTE", n); return;
     case VP_A3_ST: put_int(b, (int32_t)v + 1); return;
+    case VP_DV ... VP_DV_LAST: {
+        static const char *const SW[3] = {"ACID", "WHST", "SELF"}, *const SP[3] = {"FAST", "NORM", "SLOW"},
+                                 *const MU[3] = {"OFF", "SOFT", "HARD"};
+        uint32_t i = p - VP_DV;
+        if (i < 7u)
+            put_int(b, (int32_t)v);
+        else
+            put_str(b, i == 7u ? SW[v > 2u ? 2u : v] : i == 8u ? SP[v > 2u ? 2u : v] : i == 9u ? MU[v > 2u ? 2u : v]
+                       : v ? "ON" : "OFF", n);
+        return;
+    }
 #endif
     case VP_COND: cond_name(b, v, n); return;
     case VP_RAT_N:

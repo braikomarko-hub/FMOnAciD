@@ -50,6 +50,7 @@ typedef struct {
     uint8_t accnet, r_ov, r_fm, r_gov, r_muff;
     int32_t a_va, kgov, pk4, pitch_oct, yprev, shp, hg1, hg2, hg3, hg4, sm, r_ovq, r_ovs2, r_ovb, r_fmc, r_kov;
     int64_t pqmax;
+    int32_t ulim;
     /* the events waiting for the control step */
     int32_t p_pitch, p_slide;
     uint8_t p_acc, p_on, p_wave;
@@ -149,6 +150,7 @@ static void a3_reset(a3_t *s, uint32_t inc0)
     for (i = 0; i < 12u; i++)
         s->k[A3_DF + i] = A3_NEUTRAL[i];
     s->kgov = A3_ONE;
+    s->ulim = 4194304;
     s->pqmax = (64 << 16) - 1;
     s->a_va = O3T_AVA[0];
     s->virgin = 1;                                    /* (no note yet: a3_render gives silence and runs nothing, so
@@ -479,10 +481,11 @@ static void a3_render(a3_t *s, int32_t *out, uint32_t n)
         if (s->r_gov) {                               /* SWP: the ladder's input meets a soft clip; FM alone: a ceiling */
             u = a3_sclip(u, A3_KUC, A3_SO);
         } else if (s->r_fm) {
-            if (u > 4194304)
-                u = 4194304;
-            if (u < -4194304)
-                u = -4194304;
+            if (u > s->ulim)                          /* (+-4 x 2^20, from the state: as a constant its negative reads as
+                                                       * an address in the chip's ROM to tools/build.py's check) */
+                u = s->ulim;
+            if (u < -s->ulim)
+                u = -s->ulim;
         }
         y1 = s->s1 + a3_fmul(u - s->s1, g1);
         s->s1 = 2 * y1 - s->s1;

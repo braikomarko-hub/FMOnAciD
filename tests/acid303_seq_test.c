@@ -78,6 +78,18 @@ int main(int argc, char **argv)
             par_set(PAR_MDECAY1 + T, 95);
         if (n == 64u * 4300u)
             par_set(PAR_MDAMP1 + T, 127);
+        if (n == 64u * 2000u) {                      /* dEVILish switched on while it plays, as its pages do it */
+            static const uint8_t D[12] = {70, 0, 40, 64, 20, 50, 30, 1, 1, 1, 0, 1};
+            for (i = 0; i < 12u; i++)
+                par_set(A3_DV_PAR(i, T), D[i]);
+            par_set(A3_DV_PAR(12u, T), A3_DV_ON);
+        }
+        if (n == 64u * 3600u) {
+            par_set(A3_DV_PAR(1u, T), 50);           /* FM */
+            par_set(A3_DV_PAR(8u, T), 2);            /* SPD SLOW */
+        }
+        if (n == 64u * 4800u)
+            par_set(A3_DV_PAR(12u, T), A3_DV_SET);   /* .. and off again */
         if (n == 64u * 5600u)                        /* two loops and a bit, then STOP: what sounds lets go */
             seq_stop_now();
         engine_block(blk);

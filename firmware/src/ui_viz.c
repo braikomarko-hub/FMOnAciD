@@ -1584,8 +1584,19 @@ static void sound_viz_sect(void)
     switch (ui.sect) {
     case S_MODEL: viz_model(); break;
     case S_OSC: viz_osc(); break;
-    case S_FM: viz_fm(); break;
-    case S_CLICK: viz_trans(); break;
+    case S_FM:
+    case S_CLICK:
+        if (a3_dv_sect(ui.track, ui.sect)) {         /* (FMOnAcid: dEVILish's pages: its name, what it is) */
+            vz_panel("DEVIL FISH MODS");
+            cv_text(VX0, VZ_Y + 22, &AF_M, "dEVILish", T_THEME);
+            cv_text(VX0, VZ_Y + 48, &AF_S, "inside the 303's voice;", T_TEXT);
+            cv_text(VX0, VZ_Y + 62, &AF_S, "off: the plain TB-303", T_TEXT);
+        } else if (ui.sect == S_FM) {
+            viz_fm();
+        } else {
+            viz_trans();
+        }
+        break;
     case S_FILTER: viz_filter(); break;
     case S_SHAPE: viz_shape(); break;
     case S_INSERT: viz_insert(); break;

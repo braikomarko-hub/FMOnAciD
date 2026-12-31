@@ -1080,6 +1080,26 @@ static RAMHOT void snd_service(void)                       /* the audio ISR, at 
 }
 
 /* the main loop's write: the edit buffer, then the sound (a sound parameter) */
+#if FMONACID
+static void a3v_dv(uint32_t vi)                      /* the knobs as they stand, to the voice (the changes alone) */
+{
+    uint32_t i;
+    for (i = 0; i < 13u; i++) {
+        uint32_t x = par[A3_DV_PAR(i, vi)];
+        if (i == 12u)
+            x = x == A3_DV_ON;
+        else if (i >= 7u)
+            x = x > (i >= 10u ? 1u : 2u) ? (i >= 10u ? 1u : 2u) : x;
+        else
+            x = x > 127u ? 127u : x;
+        if (a3_dvc[vi][i] != x) {
+            a3_dvc[vi][i] = (uint8_t)x;
+            a3_knob(&a3v[vi], A3_DF + i, x);
+            a3_tap_ev(vi, 3, (int32_t)(A3_DF + i), x, 0, 0);
+        }
+    }
+}
+#endif
 static void par_set(uint32_t p, uint32_t v)
 {
     if (p >= NPAR)
