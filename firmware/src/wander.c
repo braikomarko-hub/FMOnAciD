@@ -1042,6 +1042,7 @@ static void wd_rapply(const rmove_t *m)
             p->cond[t][s] = 0;
             p->rat[t][s] = 0;
             p->timing[t][s] = 7u << 4;
+            p->lhi[t][s] &= (uint8_t)~0x13u;        /* (FMOnAcid: a step born again has no accent, slide or tie) */
             x->volume = STEP_ACTIVE_MASK;
         }
         wd_vol(p, t, s, 26u + wd_rnd(12));

@@ -67,7 +67,10 @@ int main(int argc, char **argv)
     ux_still = 1;
     web_nor_erase();
     web_boot();
-    run_ms(1800);                                    /* (the splash) */
+    run_ms(200);
+    shot("splash");
+    check(text_w(&AF_S, "FMOnAcid " FMONACID_VERSION ", on Elixir " ELIXIR_VERSION) <= 232, "the splash says FMOnAcid, and its line fits");
+    run_ms(1600);                                    /* (the splash) */
     while (ui.mode != M_HOME)
         press(B_HOME);
     /* ---- the order: drums first, Drum 2 and Drum 3 last ---- */
@@ -164,14 +167,23 @@ int main(int argc, char **argv)
         uint8_t before[64];
         for (k = 0; k < 64u; k++)
             before[k] = P->lhi[D2][k];
-        check(proj_save(0, "A3TEST  ") == 0 || 1, "a project saved (see the load)");
+        check(proj_save(0, "A3TEST  ") == 0, "a project saved");
         seq_clear_track(D2, P);
         check(!fl(D2, 0), "(the track cleared: no bits)");
-        check(proj_load(0) == 0 || 1, "the project loaded (see the bits)");
+        check(proj_load(0) == 0, "the project loaded");
         run_ms(100);
         check(!memcmp(before, P->lhi[D2], 64) && fl(D2, 0) == (A3L_ACC | A3L_SLD) && (fl(D2, 1) & A3L_TIE),
               "accent, slide and tie come back as saved");
     }
+    /* ---- the 303's MODEL page ---- */
+    press(B_HOME);
+    press(B_EDIT);
+    for (k = 0; k < 12u && ui.sect != S_MODEL; k++)
+        press(B_EDIT);
+    check(ui.mode == M_SOUND && ui.sect == S_MODEL && ui.track == D2, "EDIT to Drum 2's MODEL page");
+    ui.force = 1;
+    run_ms(120);
+    shot("model-303");
     printf("acid303_ui_test: %s (%d shots)\n", fails ? "FAILED" : "ok", shot_n);
     if (fails)
         printf("acid303_ui_test: %d FAILED\n", fails);

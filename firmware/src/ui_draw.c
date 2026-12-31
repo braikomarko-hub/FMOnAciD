@@ -3692,7 +3692,8 @@ static void draw_splash(void)
         draw_text_box(0, 192, 240, &AF_S, "TABLES BAD", T_REC, 1);
     else
         draw_text_box(0, 192, 240, &AF_S, "grown from the LXR-02's engine", T_MID, 1);
-    draw_text_box(0, 209, 240, &AF_S, "free and unofficial, " ELIXIR_VERSION, T_MID, 1);
+    draw_text_box(0, 209, 240, &AF_S, FMONACID ? "FMOnAcid " FMONACID_VERSION ", on Elixir " ELIXIR_VERSION
+                                               : "free and unofficial, " ELIXIR_VERSION, T_MID, 1);
 }
 /* 29: CONFIG's last page: the potion and the word small, the version, the CPU line with the battery (37: the load of
  * each core is on LOAD) */
@@ -3719,7 +3720,7 @@ static void draw_about(void)
                     cv_rect(x + (int32_t)k * 3 - 46, 12 + (int32_t)r * 3, 3, 3, T_TEXT);
         x += (int32_t)(WORD_W[i] + 2u) * 3;
     }
-    cv_text(82, 40, &AF_S, ELIXIR_VERSION, T_THEME);
+    cv_text(82, 40, &AF_S, FMONACID ? "FMOnAcid " FMONACID_VERSION : ELIXIR_VERSION, T_THEME);
     if (tbl_state == TBL_BAD)
         cv_text(82, 54, &AF_S, "TABLES BAD", T_REC);
     else

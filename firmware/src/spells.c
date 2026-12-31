@@ -1039,6 +1039,7 @@ steps:
                 nrat--;
             p->rat[t][s] = 0;
             p->timing[t][s] = 7u << 4;
+            p->lhi[t][s] &= (uint8_t)~0x13u;        /* (FMOnAcid: a step born again has no accent, slide or tie) */
         }
         if (!on1[s] || (!fresh && sp_rnd(128) >= c->pm))
             continue;

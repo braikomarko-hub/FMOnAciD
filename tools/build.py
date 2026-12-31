@@ -66,6 +66,14 @@ def product_for(version):
     return f"FM-1_{ID_PREFIX}{int(m[1]):02d}{int(m[2]):02d}{int(m[3] or 0):02d}"
 
 
+def fmonacid_version():
+    """FMOnAcid's own version (firmware/src/fmonacid.h), or None for a plain Elixir build (FMONACID 0)"""
+    h = (FW / "src" / "fmonacid.h").read_text()
+    if not re.search(r'^#define FMONACID 1$', h, re.M):
+        return None
+    return re.search(r'^#define FMONACID_VERSION "([^"]+)"', h, re.M)[1]
+
+
 def source_version():
     m = re.search(r'^#define ELIXIR_VERSION "([^"]+)"', (FW / "src" / "elixir.c").read_text(), re.M)
     return m[1]
@@ -439,7 +447,7 @@ def mmio_check():
 
 
 def main():
-    global PRODUCT, VERSION
+    global PRODUCT, VERSION, ID_PREFIX
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", metavar="X.Y", help="release build: version string vX.Y (and its identity)")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
@@ -449,6 +457,10 @@ def main():
         VERSION = "v" + a.release.lower()      # e.g. v1.0, v1.1-rc1
         name = f"elixir-{a.release}.fwsc"
     PRODUCT = product_for(VERSION or source_version())
+    if fmonacid_version():                       # FMOnAcid: a name and an identity of its own (FM-1_303XXYYZZ:
+        ID_PREFIX = "303"                        # .. nine digits as Elixir's, so no stock FM-1_NNN matches it)
+        PRODUCT = product_for(fmonacid_version())
+        name = f"fmonacid-{fmonacid_version()}.fwsc"
     fm1pkg_make.SDK = a.sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:

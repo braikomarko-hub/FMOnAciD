@@ -504,7 +504,7 @@ static const char *model_line(uint32_t m, uint32_t v)
         "A click or a doublet", "A train of clicks", "Crunchy, held noise", "LFSR bits",
         "A burst of noise", "Noise and a click", "A resonant grain", "A crackle of dust",
         "A sliding pop", "A 4-octave sine sweep",
-        "Eight sines on a scale"};   /* (0.25: ENSEMBLE) */
+        FMONACID ? "Saw or square, a diode ladder" : "Eight sines on a scale"};   /* (0.25: ENSEMBLE; FMOnAcid: the 303) */
     static const char *const LXR[4] = {"OSC > FM > Transient", "OSC > Noise > Transient", "3 OSCs in FM",
                                        "3 OSCs in FM"};
     if (m && m < NMODEL)
@@ -768,7 +768,7 @@ static void viz_model(void)
     vz_panel(over ? "" : m ? (m <= 3u ? "RINGS RESONATOR" : m == MD_NOISE ? "NOISE SOURCE" : m == MD_CLOUD ? "GRANULAR"
                               : !ELIXIR_PARTICLE && m == MD_RAIN ? "RESONATOR"
                               : m <= 19u ? "PLAITS ENGINE"
-                              : m == MD_EN ? "ENSEMBLE OSCILLATOR" : "MICROSOUND")
+                              : m == MD_EN ? (FMONACID ? "303 BASS LINE" : "ENSEMBLE OSCILLATOR") : "MICROSOUND")
                            : "LXR-02 VOICE");
     if (over)
         cv_text_fit(VX0, VZ_Y + 4, &AF_S, model_cap == 1u ? "1 MODEL ON ONE CORE: PLAYS AS LXR"

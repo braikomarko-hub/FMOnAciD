@@ -8,6 +8,8 @@
 #ifndef FMONACID
 #define FMONACID 1
 #endif
+#define FMONACID_VERSION "0.1"                       /* its own version; its package identity is FM-1_303XXYYZZ
+                                                      * (tools/build.py), not Elixir's FM-1_359.. */
 #if FMONACID
 #define MDL_T(vi) 0u                                 /* a Rings or Plaits model playing on D1-D3 */
 #define MI_T(vi)  0u                                 /* MICRO's type */
@@ -21,6 +23,12 @@
 #define EN_ON(vi) (eno[vi].on)
 #define NZ_ON(vi) (nzo[vi].on)
 #endif
+/* a 303 step's switches in lhi's spare bits (seq.c a3_step_hit), and its note knob's range */
+#define A3L_ACC 0x01u
+#define A3L_SLD 0x02u
+#define A3L_TIE 0x10u
+#define A3_NOTE_LO 36u                               /* the step's note knob: C0 (note 60 plays C2) .. */
+#define A3_NOTE_N 85u                                /* .. C7, as the T-8's n.C0 .. n.C7 */
 /* FMOnAcid: the order the tracks are shown and keyed in: the drums, then Drum 2 and Drum 3 (the two 303 tracks) last.
  * TRK_AT: place (a grid row, a black key 1-7) -> track; TRK_POS: track -> place.  FMONACID_ORDER 0: Elixir's order.
  * (PERF's white keys 1-7, the rolls, keep Elixir's order: they are labelled.) */

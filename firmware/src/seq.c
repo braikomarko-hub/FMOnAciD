@@ -1536,11 +1536,6 @@ static uint32_t seq_rand(void);
  * stays open and the next step's note slides there (sq.tie); a TIE step holds the note that is sounding.  A note
  * held for a step that then does not play (off, its chance, its condition, a mute) ends 14 ticks into that step.
  * No ghosts, ratchets, bounces, melody, links, Length. */
-#define A3L_ACC 0x01u
-#define A3L_SLD 0x02u
-#define A3L_TIE 0x10u
-#define A3_NOTE_LO 36u                               /* the step's note knob: C0 (note 60 plays C2) .. */
-#define A3_NOTE_N 85u                                /* .. C7, as the T-8's n.C0 .. n.C7 */
 static void a3_step_hit(uint32_t t, const pattern_t *p, uint32_t s)
 {
     uint8_t b = (uint8_t)(1u << t);
