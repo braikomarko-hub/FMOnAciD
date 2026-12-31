@@ -255,7 +255,7 @@ static void ovl_poll(void)
         uint32_t n = 0;
         cat(ovl_why, ": ", sizeof ovl_why);
         for (k = 0; k < 3u; k++) {
-            uint32_t md = mdl[k].type ? mdl[k].type : eno[k].on ? (uint32_t)MD_EN : 0u;
+            uint32_t md = MDL_T(k) ? MDL_T(k) : EN_ON(k) ? (uint32_t)MD_EN : 0u;
             if (!md)
                 continue;
             if (n++)
@@ -2028,10 +2028,10 @@ static void draw_sound_strip(void)
 static uint32_t sound_sig(void)
 {
     uint32_t k, h, s = sig_add(ui.track, ui.sect | ui.half << 4 | ui.bar << 6 |
-                                         (uint32_t)mdl[0].type << 10 | (uint32_t)mdl[1].type << 16 |
-                                         (uint32_t)mdl[2].type << 22);
+                                         (uint32_t)MDL_T(0) << 10 | (uint32_t)MDL_T(1) << 16 |
+                                         (uint32_t)MDL_T(2) << 22);
     uint32_t v = track_voice(ui.track);
-    s = sig_add(s, (uint32_t)mi[v].type);            /* (24: MICRO's knobs) */
+    s = sig_add(s, (uint32_t)MI_T(v));            /* (24: MICRO's knobs) */
     for (h = 0; h < 2u; h++)
         for (k = 0; k < 4u; k++) {
             uint32_t p = sect_par(ui.track, ui.sect, h, k);

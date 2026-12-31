@@ -643,7 +643,7 @@ static uint32_t modal_budget(void)
 {
     uint32_t k, n = 0;
     for (k = 0; k < 3u; k++)
-        n += model_heavy(mdl[k].type);
+        n += model_heavy(MDL_T(k));
     return n <= 1u ? 32u : n == 2u ? 24u : 16u;
 }
 /* the block: buf in (the voice's own sound, the share EXCITER gives it; 0 when it has none), the model's out */

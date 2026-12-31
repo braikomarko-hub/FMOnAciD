@@ -90,6 +90,7 @@ static voice_t vc[NVOICE];
 static int16_t flt_line[NVOICE][FLT_LINE] RAMBUF;   /* 28: the COMB filter's line per voice (6 KB) */
 /* 0.9: the DRUM voices' MODEL section: Rings' resonators (rings.c; 0.6's physical models: physmodels.c, not built);
  * 0.15: Plaits' engines (plaits.c) */
+#include "fmonacid.h"                               /* (FMOnAcid: the models' switches) */
 #include "rings.c"
 #include "plaits.c"
 #include "micro.c"                                  /* (Phase 24: MICRO, on every voice) */
@@ -339,13 +340,13 @@ static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
      * x2 of its time), cutoff (up to half its range either way) */
     v->rp = v->rnd[0] && !rp_scaled ? (uint32_t)exp2_q16(hit_rand() * v->rnd[0] * v->rnd[0] * 2 / 16129) : 65536u;
     rp_scaled = 0;                                   /* (Q16 octaves) */
-    if (mi[vi].type)                                 /* (24: a MICRO sound's, at the voice's next block) */
+    if (MI_T(vi))                                 /* (24: a MICRO sound's, at the voice's next block) */
         mi_trigger(vi, vel);
-    else if (eno[vi].on)                              /* (0.25: ENSEMBLE's phases) */
+    else if (EN_ON(vi))                              /* (0.25: ENSEMBLE's phases) */
         en_trigger(vi);
-    else if (vi <= V_DRUM3 && mdl[vi].type >= MD_PL0)    /* (0.15: a Plaits engine's) */
+    else if (vi <= V_DRUM3 && MDL_T(vi) >= MD_PL0)    /* (0.15: a Plaits engine's) */
         pl_trigger(vi, vel);
-    else if (vi <= V_DRUM3 && mdl[vi].type)              /* (0.6: a model's strike, at the hit's pitch) */
+    else if (vi <= V_DRUM3 && MDL_T(vi))              /* (0.6: a model's strike, at the hit's pitch) */
         model_trigger(vi, vel, (uint32_t)(((uint64_t)v->osc.note_inc * v->rp) >> 16));
     if (v->rnd[1]) {
         uint32_t base = vi == V_HAT ? v->aeg.dec : v->dec_base;
@@ -419,7 +420,7 @@ static void voice_async(uint32_t vi)
     if (vi <= V_DRUM3 || vi == V_SNARE) {
         int32_t pe = decay_calc(&v->peg);                /* Q24 */
         uint32_t pmod = 65536u + (uint32_t)(((int64_t)pe * v->peg_amt) >> 24);
-        if (v->tr.wave == TR_SNAP && !mi[vi].type && !eno[vi].on && !nzo[vi].on)   /* (MICRO, ENSEMBLE, NOISE have no
+        if (v->tr.wave == TR_SNAP && !MI_T(vi) && !EN_ON(vi) && !NZ_ON(vi))   /* (MICRO, ENSEMBLE, NOISE have no
                                                       * transient) */
             pmod += (uint32_t)(((int64_t)snap_calc(&v->snap, v->tr.inc) * v->tr.vol) >> 15);
         pmod = rp == 65536u ? pmod : (uint32_t)(((uint64_t)pmod * rp) >> 16);   /* (random pitch, tape, WEAR) */
@@ -442,7 +443,7 @@ static void voice_async(uint32_t vi)
         }
     } else {
         v->gain = aeg_calc(v);
-        if (v->tr.wave == TR_SNAP && !mi[vi].type && !eno[vi].on && !nzo[vi].on)
+        if (v->tr.wave == TR_SNAP && !MI_T(vi) && !EN_ON(vi) && !NZ_ON(vi))
             v->pmod = 65536u + (uint32_t)(((int64_t)snap_calc(&v->snap, v->tr.inc) * v->tr.vol) >> 15);
         osc_set_freq(&v->osc, rp == 65536u ? v->pmod : (uint32_t)(((uint64_t)v->pmod * rp) >> 16));
         osc_set_freq(&v->mod, rp);
@@ -540,12 +541,12 @@ static void drum_block(voice_t *v, int16_t *buf)     /* calcDrumVoiceSyncBlock *
     int16_t mb[BLOCK];
     uint32_t i, vi = (uint32_t)(v - vc);
     int32_t g, step;
-    if (vi <= V_DRUM3 && mdl[vi].type >= MD_PL0) {   /* 0.15: a Plaits engine (plaits.c): its own sound */
+    if (vi <= V_DRUM3 && MDL_T(vi) >= MD_PL0) {   /* 0.15: a Plaits engine (plaits.c): its own sound */
         pl_block(vi, v, buf);
         svf_block(&v->flt, v->ftype, buf);
         goto shape;
     }
-    if (vi <= V_DRUM3 && mdl[vi].type) {             /* 0.9: a model (rings.c), excited by the voice's own sound */
+    if (vi <= V_DRUM3 && MDL_T(vi)) {             /* 0.9: a model (rings.c), excited by the voice's own sound */
         if (mdl[vi].exc) {                           /* (EXCITER: the oscillators, transient and amp EG) */
             osc_block(&v->mod, mb, v->fm1, 0, 0, v->pwm);
             if (v->mix_oscs) {
@@ -570,11 +571,11 @@ static void drum_block(voice_t *v, int16_t *buf)     /* calcDrumVoiceSyncBlock *
         svf_block(&v->flt, v->ftype, buf);
         goto shape;
     }
-    if (mi[vi].type) {                               /* 24: MICRO (micro.c): its sound for the oscillators and transient */
+    if (MI_T(vi)) {                               /* 24: MICRO (micro.c): its sound for the oscillators and transient */
         mi_block(vi, v, buf);
-    } else if (eno[vi].on) {                          /* 0.25: ENSEMBLE (ensemble.c): the same, through the amp EG */
+    } else if (EN_ON(vi)) {                          /* 0.25: ENSEMBLE (ensemble.c): the same, through the amp EG */
         en_block(vi, v, buf);
-    } else if (nzo[vi].on) {                          /* 1.0: NOISE (noise.c): the same */
+    } else if (NZ_ON(vi)) {                          /* 1.0: NOISE (noise.c): the same */
         nz_block(vi, v, buf);
     } else {
         osc_block(&v->mod, mb, v->fm1, 0, 0, v->pwm);
@@ -592,7 +593,7 @@ static void drum_block(voice_t *v, int16_t *buf)     /* calcDrumVoiceSyncBlock *
      * shapes it) */
     g = v->last_gain;
     step = (v->gain - v->last_gain) / (BLOCK - 1);
-    if (!mi[vi].type)
+    if (!MI_T(vi))
         for (i = 0; i < BLOCK; i++, g += step)
             buf[i] = (int16_t)(((int64_t)buf[i] * g) >> 24);
     if (v->vol_mod)
@@ -635,7 +636,7 @@ static void ensemble_block(voice_t *v, int16_t *buf)
 {
     uint32_t i, vi = (uint32_t)(v - vc);
     int32_t c;
-    if (nzo[vi].on)
+    if (NZ_ON(vi))
         nz_block(vi, v, buf);
     else
         en_block(vi, v, buf);
@@ -980,9 +981,9 @@ static void voices_render(uint32_t lo, uint32_t hi)
         int32_t pk = 0;
         if (vi <= V_DRUM3)
             drum_block(v, b);
-        else if (mi[vi].type)
+        else if (MI_T(vi))
             micro_block(v, b);
-        else if (eno[vi].on || nzo[vi].on)
+        else if (EN_ON(vi) || NZ_ON(vi))
             ensemble_block(v, b);
         else if (vi == V_SNARE)
             snare_block(v, b);

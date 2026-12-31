@@ -204,15 +204,15 @@ static const char *pl_knob_name(uint32_t p, uint32_t which)
     uint32_t vi = (p - PAR_MDECAY1) % 6u;
     if (p < PAR_MDECAY1 || p >= PAR_LFOMODE1)
         return 0;
-    if (mi[vi].type)
+    if (MI_T(vi))
         return U[(p - PAR_MDECAY1) / 6u][which];
-    if (eno[vi].on) {                                 /* (0.25: ENSEMBLE's) */
+    if (EN_ON(vi)) {                                 /* (0.25: ENSEMBLE's) */
         static const char *const E[6][4] = {{"Spread", "Ensemble", "spr", "Spread"}, {"Warp", "Ensemble", "wrp", "Warp"},
                                             {"Twist", "Ensemble", "tws", "Twist"}, {"Balance", "Ensemble", "bal", "Balance"},
                                             {"Detune", "Ensemble", "det", "Detune"}, {"Scale", "Ensemble", "scl", "Scale"}};
         return E[(p - PAR_MDECAY1) / 6u][which];
     }
-    if (nzo[vi].on) {                                 /* (1.0: NOISE's) */
+    if (NZ_ON(vi)) {                                 /* (1.0: NOISE's) */
         static const char *const Z[4][4] = {{"Color", "Noise", "col", "Color"}, {"Rate", "Noise", "rat", "Rate"},
                                             {"Env", "Noise", "env", "EnvAmt"}, {"-", "Noise", "-", "-"}};
         uint32_t r = (p - PAR_MDECAY1) / 6u;
@@ -519,12 +519,12 @@ static void par_format(char *b, uint32_t p, uint32_t v, uint32_t max)
         }
     }
     if (!ELIXIR_PARTICLE && p >= PAR_MDECAY1 && p < PAR_MDECAY1 + 3u && mdl[p - PAR_MDECAY1].want == MD_RAIN &&
-        !mi[p - PAR_MDECAY1].type) {                 /* (Phase 21: RAIN's Chord: RING's tunings) */
+        !MI_T(p - PAR_MDECAY1)) {                 /* (Phase 21: RAIN's Chord: RING's tunings) */
         put_str(b, RING_NAME[rn_chord(pl_knob((uint8_t)v))], max);
         return;
     }
     if (p >= PAR_MDECAY1 && p < PAR_MDECAY1 + 3u && mdl[p - PAR_MDECAY1].want == MD_PL0 + PE_CHORD &&
-        !mi[p - PAR_MDECAY1].type) {                 /* P CHORD's HARMONIC: the chord it plays (from the one playing) */
+        !MI_T(p - PAR_MDECAY1)) {                 /* P CHORD's HARMONIC: the chord it plays (from the one playing) */
         const pl_t *d = &pl[p - PAR_MDECAY1];
         put_str(b, PL_CHORD_NAME[ch_quant(pl_knob((uint8_t)v), d->eng == PE_CHORD ? d->u.ch.chord : 0)], max);
         return;

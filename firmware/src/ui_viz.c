@@ -713,11 +713,11 @@ static int pl_card(char *b, uint32_t n, uint32_t p, uint32_t v)
     static const char *const CH[11] = {"OCTAVE", "FIFTH", "SUS4", "MINOR", "MINOR 7", "MINOR 9", "MINOR 11", "6/9",
                                        "MAJOR 9", "MAJOR 7", "MAJOR"};
     uint32_t vi = (p - PAR_MDECAY1) % 6u, r = (p - PAR_MDECAY1) / 6u;
-    if (p >= PAR_MDECAY1 && p < PAR_LFOMODE1 && eno[vi].on)   /* (0.25: ENSEMBLE's) */
+    if (p >= PAR_MDECAY1 && p < PAR_LFOMODE1 && EN_ON(vi))   /* (0.25: ENSEMBLE's) */
         return en_card(b, n, r, v);
-    if (p >= PAR_MDECAY1 && p < PAR_LFOMODE1 && nzo[vi].on)   /* (1.0: NOISE's) */
+    if (p >= PAR_MDECAY1 && p < PAR_LFOMODE1 && NZ_ON(vi))   /* (1.0: NOISE's) */
         return nz_card(b, n, r, v);
-    if (p < PAR_MDECAY1 || p >= PAR_MPOS1 || vi >= 3u || mi[vi].type)
+    if (p < PAR_MDECAY1 || p >= PAR_MPOS1 || vi >= 3u || MI_T(vi))
         return 0;
 #if ELIXIR_WTABLE
     if (mdl[vi].want == MD_PL0 + PE_WTBL) {
@@ -763,7 +763,7 @@ static int pl_card(char *b, uint32_t n, uint32_t p, uint32_t v)
 static void viz_model(void)
 {
     uint32_t v = track_voice(ui.track), m = sv(S_MODEL, 0, 0), a = 0, b = 0, c = 0;
-    int over = v <= 2u && mdl[v].want && !mdl[v].type;   /* 0.15: over the models' limit (rings.c model_limit) */
+    int over = v <= 2u && mdl[v].want && !MDL_T(v);   /* 0.15: over the models' limit (rings.c model_limit) */
     m = m < NMODEL ? m : 0u;
     vz_panel(over ? "" : m ? (m <= 3u ? "RINGS RESONATOR" : m == MD_NOISE ? "NOISE SOURCE" : m == MD_CLOUD ? "GRANULAR"
                               : !ELIXIR_PARTICLE && m == MD_RAIN ? "RESONATOR"

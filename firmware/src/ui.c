@@ -332,11 +332,11 @@ static uint32_t sect_par(uint32_t t, uint32_t s, uint32_t h, uint32_t k)
     uint32_t v = track_voice(t);
     if (s == S_FILTER && h == 1u && !flt_char(par[PAR_FILTER_TYPE_1 + v] + 1u))
         return 0;                                    /* (1.0: FILTER X: the character types' alone) */
-    if (s == S_MODEL && mi[v].type && h == 1u)
+    if (s == S_MODEL && MI_T(v) && h == 1u)
         return k == 0u ? PAR_MEXC1 + v : k == 1u ? PAR_MTENS1 + v : 0u;
-    if (s == S_MODEL && nzo[v].on && h == 1u)       /* (1.0: NOISE: COLOUR, RATE, ENV on the first page alone) */
+    if (s == S_MODEL && NZ_ON(v) && h == 1u)       /* (1.0: NOISE: COLOUR, RATE, ENV on the first page alone) */
         return 0;
-    if (s == S_MODEL && (h || k) && !mi[v].type && !eno[v].on && !nzo[v].on && (v > 2u || !par[PAR_MODEL1 + v]))
+    if (s == S_MODEL && (h || k) && !MI_T(v) && !EN_ON(v) && !NZ_ON(v) && (v > 2u || !par[PAR_MODEL1 + v]))
         return 0;
     return sect_par_raw(t, s, h, k);
 }
@@ -353,7 +353,7 @@ static int aeg_heard(uint32_t t)
 static uint32_t lxr_unheard(uint32_t t)
 {
     uint32_t v = track_voice(t), m = par[PAR_MODEL1 + v], e = PAR_MEXC1 + v;
-    if (!m || m >= NMODEL || (v <= 2u && mdl[v].want && !mdl[v].type))   /* (over the models' limit: the LXR's) */
+    if (!m || m >= NMODEL || (v <= 2u && mdl[v].want && !MDL_T(v)))   /* (over the models' limit: the LXR's) */
         return 0;
     if (m <= 3u && v <= 2u && par[e])
         return 0;

@@ -248,8 +248,13 @@ static uint32_t par_max_k(uint32_t p)
  * (Phase 21: P PARTCL's number RAIN's, when P PARTCL isn't built: D1-D3) */
 static inline int model_ok(uint32_t vi, uint32_t md)
 {
+#if FMONACID                                         /* (FMOnAcid: the LXR's engine alone) */
+    (void)vi;
+    return md == 0u;
+#else
     return (ELIXIR_WTABLE || md != MD_PL0 + PE_WTBL) && md != MD_PMODAL &&
            (vi <= 2u || md == 0u || md == MD_NOISE || (md >= MD_MC0 && md < NMODEL));
+#endif
 }
 /* Elixir's light models on D1-D3 that play beside the two (CLOUD; Phase 21: RAIN, measured: plaits.c rn_render) */
 static inline int model_light(uint32_t md) { return md == MD_CLOUD || (!ELIXIR_PARTICLE && md == MD_RAIN); }
