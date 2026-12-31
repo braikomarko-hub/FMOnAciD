@@ -91,7 +91,7 @@ static const char *const L_MODEL[] = {"LXR", "MODAL", "STRING", "FM",   /* (0.9:
                                                       * RAIN, its grains on tuned bands, in P PARTCL's) */
                                       "CLICK", "TRAIN", "CRUNCH", "BITS", "BURST", "SNAP", "GRAIN", "DUST", "POP",
                                       "CHIRP",   /* (24: MICRO's, micro.c) */
-                                      "ENSEMBLE"};   /* (0.25: ensemble.c) */
+                                      FMONACID ? "303" : "ENSEMBLE"};   /* (0.25: ensemble.c; FMOnAcid: the 303) */
 _Static_assert(sizeof L_MODEL / sizeof L_MODEL[0] == NMODEL, "rings.c: the MODEL list");
 static const char *const L_BITS[] = {"OFF", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6", "5", "4", "3",
                                      "2", "1"};
@@ -206,6 +206,14 @@ static const char *pl_knob_name(uint32_t p, uint32_t which)
         return 0;
     if (MI_T(vi))
         return U[(p - PAR_MDECAY1) / 6u][which];
+#if FMONACID
+    if (A3_ON(vi)) {                                 /* (FMOnAcid: the 303's) */
+        static const char *const A[6][4] = {{"Cutoff", "303", "cut", "Cutoff"}, {"Reso", "303", "res", "Resonance"},
+                                            {"Env Mod", "303", "env", "EnvMod"}, {"Decay", "303", "dec", "Decay"},
+                                            {"Accent", "303", "acc", "Accent"}, {"Wave", "303", "wav", "Wave"}};
+        return A[(p - PAR_MDECAY1) / 6u][which];
+    }
+#endif
     if (EN_ON(vi)) {                                 /* (0.25: ENSEMBLE's) */
         static const char *const E[6][4] = {{"Spread", "Ensemble", "spr", "Spread"}, {"Warp", "Ensemble", "wrp", "Warp"},
                                             {"Twist", "Ensemble", "tws", "Twist"}, {"Balance", "Ensemble", "bal", "Balance"},

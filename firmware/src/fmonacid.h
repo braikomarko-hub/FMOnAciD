@@ -13,7 +13,9 @@
 #define MI_T(vi)  0u                                 /* MICRO's type */
 #define EN_ON(vi) 0                                  /* ENSEMBLE */
 #define NZ_ON(vi) 0                                  /* NOISE */
+#define A3_ON(vi) ((vi) <= 2u && a3_on[vi])          /* the TB-303 voice (acid303_voice.c), in ENSEMBLE's model number */
 #else
+#define A3_ON(vi) 0
 #define MDL_T(vi) (mdl[vi].type)
 #define MI_T(vi)  (mi[vi].type)
 #define EN_ON(vi) (eno[vi].on)

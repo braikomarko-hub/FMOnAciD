@@ -96,6 +96,9 @@ static int16_t flt_line[NVOICE][FLT_LINE] RAMBUF;   /* 28: the COMB filter's lin
 #include "micro.c"                                  /* (Phase 24: MICRO, on every voice) */
 #include "ensemble.c"                               /* (0.25: ENSEMBLE, on every voice) */
 #include "noise.c"                                  /* (1.0, 10c: NOISE, on every voice) */
+#if FMONACID
+#include "acid303_voice.c"                           /* (FMOnAcid: the TB-303 voice, Drum 1-3) */
+#endif
 #include "tblpack.c"                                /* (22: the packed tables: after every header that has some) */
 
 static uint32_t decim_rate[NVOICE + 1];          /* [6]: ALL (the PERF page's global reducer). Q16 */
@@ -314,6 +317,14 @@ static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
     lfo_retrigger(vi);
     modnode_update(&velo_mod[vi], (int32_t)(vel * 65536u / 127u));
     v->velo = (int32_t)(vel * 32768u / 127u);
+#if FMONACID
+    if (A3_ON(vi)) {                                 /* (FMOnAcid: the 303's START; nothing of the LXR's voice) */
+        a3v_trigger(vi, note);
+        v->choking = 0;
+        voice_pan_latch(v);
+        return;
+    }
+#endif
     if (vi <= V_DRUM3) {                                 /* Drum_trigger */
         osc_reset_phase(&v->osc, trans_offset(v), 1);
         osc_reset_phase(&v->mod, 65536u, 1);
@@ -374,6 +385,13 @@ static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
 static void voice_hold(uint32_t track, int on)
 {
     slope_eg_t *e = &vc[track < V_HAT ? track : V_HAT].aeg;
+#if FMONACID
+    if (A3_ON(track)) {                              /* (FMOnAcid: the 303's gate: its end only) */
+        if (!on)
+            a3v_off(track);
+        return;
+    }
+#endif
     if (on) {
         e->hold = vc[track < V_HAT ? track : V_HAT].gate;
         return;
@@ -389,6 +407,12 @@ static void voice_legato(uint32_t track, uint32_t note)
     voice_t *v = &vc[vi];
     if (track < NTRACK)
         trig_count[track]++;
+#if FMONACID
+    if (A3_ON(vi)) {                                 /* (FMOnAcid: the 303 slides there) */
+        a3v_legato(vi, note);
+        return;
+    }
+#endif
     osc_base_note(&v->osc, note);
     if (vi != V_SNARE)
         osc_base_note(&v->mod, note);
@@ -541,6 +565,12 @@ static void drum_block(voice_t *v, int16_t *buf)     /* calcDrumVoiceSyncBlock *
     int16_t mb[BLOCK];
     uint32_t i, vi = (uint32_t)(v - vc);
     int32_t g, step;
+#if FMONACID
+    if (A3_ON(vi)) {                                 /* (FMOnAcid: the 303: its own filter and VCA, then the shape) */
+        a3v_block(vi, buf);
+        goto shape;
+    }
+#endif
     if (vi <= V_DRUM3 && MDL_T(vi) >= MD_PL0) {   /* 0.15: a Plaits engine (plaits.c): its own sound */
         pl_block(vi, v, buf);
         svf_block(&v->flt, v->ftype, buf);

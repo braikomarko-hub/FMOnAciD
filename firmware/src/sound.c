@@ -249,8 +249,7 @@ static uint32_t par_max_k(uint32_t p)
 static inline int model_ok(uint32_t vi, uint32_t md)
 {
 #if FMONACID                                         /* (FMOnAcid: the LXR's engine alone) */
-    (void)vi;
-    return md == 0u;
+    return md == 0u || (vi <= 2u && md == MD_EN);    /* (.. and the 303, in ENSEMBLE's number, on Drum 1-3) */
 #else
     return (ELIXIR_WTABLE || md != MD_PL0 + PE_WTBL) && md != MD_PMODAL &&
            (vi <= 2u || md == 0u || md == MD_NOISE || (md >= MD_MC0 && md < NMODEL));
@@ -769,6 +768,9 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         uint32_t vi = p - PAR_MODEL1, md = model_pick(vi, pick(itg < NMODEL ? itg : 0u, (uint32_t)f, mod, NMODEL));
         mi[vi].type = (uint8_t)(md >= MD_MC0 && md < MD_EN ? md - MD_MC0 + 1u : 0u);
         eno[vi].on = md == MD_EN;                     /* (0.25: ENSEMBLE, every voice, not counted either) */
+#if FMONACID
+        a3v_set(vi, md == MD_EN);                     /* (FMOnAcid: the 303 there) */
+#endif
         nzo[vi].on = md == MD_NOISE;                  /* (1.0: NOISE, the same) */
         if (vi <= V_DRUM3) {
             mdl[vi].want = (uint8_t)(model_counted(md) || model_light(md) ? md : 0u);   /* (MICRO isn't one of
@@ -824,6 +826,9 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
             micro_t *u = &mi[vi];
             uint8_t v = (uint8_t)(mod ? (127u * (uint32_t)f) >> 16 : itg & 127u);
             en_knob(vi, (p - PAR_MDECAY1) / 6u, v);   /* (0.25: ENSEMBLE's) */
+#if FMONACID
+            a3v_knob(vi, (p - PAR_MDECAY1) / 6u, v);  /* (FMOnAcid: the 303's CUT RES ENV DEC ACC WAVE) */
+#endif
             nz_knob(vi, (p - PAR_MDECAY1) / 6u, v);   /* (1.0: NOISE's) */
             switch ((p - PAR_MDECAY1) / 6u) {
             case 0: u->len = v; break;

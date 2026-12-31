@@ -33,7 +33,7 @@ typedef struct {
     int32_t s1, s2, s3, s4, lp, lp2;
     int32_t G1, G2, G3, G4, Gv, kq, Dq, gain, dgain;
     int32_t glvl;
-    uint8_t on, wave, cnt, gclosed, gcnt, pend;
+    uint8_t on, wave, cnt, gclosed, gcnt, pend, virgin;
     uint8_t k[A3_NK];
     /* the events waiting for the control step */
     int32_t p_pitch, p_slide;
@@ -88,6 +88,8 @@ static void a3_reset(a3_t *s, uint32_t inc0)
     s->phase = 0x40000000u;
     s->glvl = 32767;
     s->k[A3_CUT] = s->k[A3_RES] = s->k[A3_ENV] = s->k[A3_DEC] = s->k[A3_ACCV] = 64;
+    s->virgin = 1;                                    /* (no note yet: a3_render gives silence and runs nothing, so
+                                                       * the first note finds the model's start state) */
 }
 /* a note (the 303's START): pitch in Q24 semitones from the base note, the ACCENT knob's value 0..127 and whether
  * this note is accented, the wave (bit 0: square; bit 2: WAVE R).  It restarts the envelopes and reopens the gate;
@@ -265,6 +267,15 @@ static void a3_render(a3_t *s, int32_t *out, uint32_t n)
 {
     const int32_t A = 1 << 20;
     uint32_t i;
+    if (s->virgin) {
+        if (!(s->pend & A3P_NOTE)) {
+            s->pend = 0;                              /* (a slide or a gate's end before any note: nothing) */
+            for (i = 0; i < n; i++)
+                out[i] = 0;
+            return;
+        }
+        s->virgin = 0;
+    }
     for (i = 0; i < n; i++) {
         uint32_t ph0, phase, inc;
         int32_t saw, x, z, u, y1, y2, y3, y4, lo, hp1, lo2, v, y;

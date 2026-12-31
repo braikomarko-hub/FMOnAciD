@@ -3,6 +3,7 @@
 """FMOnAcid: the streaming TB-303 voice (firmware/src/acid303.c) against the OCTA303 vFable model it was ported from.
 
 python3 tools/fmonacid/check_acid303.py <model_v7 dir> <acid303_test binary> [wav out dir]
+python3 tools/fmonacid/check_acid303.py <model_v7 dir> - seq <events.txt> <y.raw>      (tests/acid303_seq_test.c)
 
 Renders the same events through the model (o3model.render_engine, the integer control step) and through the firmware's
 voice (tests/acid303_test.c) and counts the samples that differ.  The threshold, written before the first run: 0.
@@ -11,7 +12,7 @@ libo3k.so built from its o3k.c (O3K_LIB).  Code written by Claude (Anthropic) fo
 import os, sys, subprocess, tempfile, random
 import numpy as np
 MV, EXE = sys.argv[1], sys.argv[2]
-WAVDIR = sys.argv[3] if len(sys.argv) > 3 else None
+WAVDIR = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] != 'seq' else None
 os.environ['O3_PARAMS'] = os.path.join(MV, 'leggi_A_v5.json')
 sys.path.insert(0, MV)
 import o3model as m
@@ -66,7 +67,48 @@ def pattern(rng, bpm=130.0, steps=32, wave=0):
     ev.update(retrig=retrig, slides=slides, gate_off=gate, knobs=knobs)
     return ev
 
+def seq(evf, rawf):
+    """the events and samples tests/acid303_seq_test.c tapped from Elixir's sequencer, against the model fed the same
+    events at the same positions.  Threshold (written first): 0 samples different; the last second silent."""
+    y = np.fromfile(rawf, np.int32)
+    E = [tuple(int(x) for x in l.split()) for l in open(evf) if l.strip()]
+    first = next(i for i, e in enumerate(E) if e[1] == 0)
+    t0 = E[first][0]
+    names = {v: k for k, v in KIDX.items()}
+    ev = dict(freq_hz=65.40639132514966, retrig=[], slides=[], gate_off=[], knobs=[], dfon=0)
+    for e in E[:first]:                               # the knobs as they stand at the first note
+        if e[1] == 3: ev[names[e[2]]] = e[3]
+    assert E[first][2] == 0, 'the first note must be the base note (the model starts at pitch 0)'
+    ev['acc'] = E[first][3]; ev['wave'] = E[first][5]
+    assert (ev['acc'] > 0) == bool(E[first][4])
+    dropped = 0
+    rest = E[first + 1:]
+    for i, e in enumerate(rest):
+        t = e[0] - t0
+        if e[1] == 0:
+            assert e[5] == ev['wave'] and (e[3] > 0) == bool(e[4])
+            ev['retrig'].append((t, e[3], e[2] / 16777216.0))
+        elif e[1] == 1: ev['slides'].append((t, e[2] / 16777216.0))
+        elif e[1] == 2:
+            if any(x[0] == e[0] and x[1] == 0 for x in rest[i + 1:]):   # a note after it at the same position reopens
+                dropped += 1
+            else: ev['gate_off'].append(t)
+        elif e[1] == 3: ev['knobs'].append((t, {names[e[2]]: e[3]}))
+    assert all(t > 0 for t, _ in ev['knobs'])
+    ev['nsamp'] = len(y) - t0
+    ref = m.render_engine(ev, cs='int')
+    out = y[t0:]
+    bad = int(np.count_nonzero(ref != out))
+    tail = int(np.abs(out[-44100:]).max())
+    print('acid303 seq: first note at %d, %d notes, %d slides, %d gate ends (%d dropped: a note at the same position), '
+          '%d knob moves' % (t0, 1 + len(ev['retrig']), len(ev['slides']), len(ev['gate_off']), dropped, len(ev['knobs'])))
+    print('acid303 seq: %d samples, %d different; before the first note max |y| %d; last second max |y| %d; peak %d'
+          % (len(out), bad, int(np.abs(y[:t0]).max()) if t0 else 0, tail, int(np.abs(out).max())))
+    return 1 if bad or tail else 0
+
 def main():
+    if len(sys.argv) > 4 and sys.argv[3] == 'seq':
+        return seq(sys.argv[4], sys.argv[5])
     cases = []
     for wave in (0, 1, 4, 5):
         for acc in (0, 127):

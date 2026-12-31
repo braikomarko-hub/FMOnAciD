@@ -1513,7 +1513,7 @@ static uint32_t shift_flam(const pattern_t *p, uint32_t t, uint32_t s, uint32_t 
     if (!cond_ok(p, t, s, loop))
         return 0;
     tm = p->timing[t][s];
-    pt = FLAM_PAT[(tm & 15u) < 6u ? tm & 15u : 0u];
+    pt = FLAM_PAT[(tm & 15u) < 6u && !A3_ON(t) ? tm & 15u : 0u];   /* (FMOnAcid: no flam on the 303) */
     sh = ((int32_t)(tm >> 4) - 7) * 3;              /* 8 shifts a step, 24 ticks: x3 */
     sh = clamp32(sh + groove_at(t, s, loop, 0), -23, 23);   /* (26: the groove's, within the steps either side) */
     if (sh == 0)
@@ -1530,10 +1530,58 @@ static const uint16_t TRACK_DECAY[NTRACK] = {PAR_VELOD1, PAR_VELOD2, PAR_VELOD3,
                                              PAR_VELOD6_CLOSED, PAR_VELOD6_OPEN};
 static void bounce_start(uint32_t t, uint32_t r, uint32_t s, uint32_t vel, uint32_t note, uint32_t occ);
 static uint32_t seq_rand(void);
+#if FMONACID
+/* FMOnAcid: a step of a 303 track, as the T-8's bass: a note (accented or not), a slide into the next step, a tie.
+ * lhi's spare bits: A3L_ACC, A3L_SLD, A3L_TIE.  A note's gate ends 14 ticks (3.5 / 6 of a step) in; with SLIDE it
+ * stays open and the next step's note slides there (sq.tie); a TIE step holds the note that is sounding.  A note
+ * held for a step that then does not play (off, its chance, its condition, a mute) ends 14 ticks into that step.
+ * No ghosts, ratchets, bounces, melody, links, Length. */
+#define A3L_ACC 0x01u
+#define A3L_SLD 0x02u
+#define A3L_TIE 0x10u
+static void a3_step_hit(uint32_t t, const pattern_t *p, uint32_t s)
+{
+    uint8_t b = (uint8_t)(1u << t);
+    uint32_t f = p->lhi[t][s], vel = p->step[t][s].volume & STEP_VOLUME_MASK, note = snote(p, t, s);
+    uint32_t len = p->len[t] ? p->len[t] : 16u, nx = (s + 1u) % len, ticks = 14u, l;
+    if (!main_on(p, t, s))
+        return;
+    sq.last_on |= 1u << t;
+    if (f & A3L_TIE) {
+        if (!sq.glen[t])                             /* (nothing sounding: a tie on silence is a rest) */
+            return;
+    } else if ((sq.tie & b) && sq.glen[t]) {         /* slid into */
+        sq.lnote[t] = (uint8_t)note;
+        seq_legato(t, p, s, vel ? vel : 1u, note);
+    } else {
+        sq.lnote[t] = (uint8_t)note;
+        a3_accent[t] = (f & A3L_ACC) != 0u;
+        a3_owned[t] = 1;
+        seq_trigger(t, p, s, vel ? vel : 1u, note);
+    }
+    if (f & A3L_SLD) {
+        sq.tie |= b;
+        ticks += 24u;
+    } else {
+        sq.tie &= (uint8_t)~b;
+        if (main_on(p, t, nx) && (p->lhi[t][nx] & A3L_TIE))   /* (the next step ties: held into it) */
+            ticks += 24u;
+    }
+    sq.gmidi |= b;
+    l = trk_scale(t, ticks * trk_ticks(t) / 24u);
+    sq.glen[t] = (uint16_t)(l > 0xFFFFu ? 0xFFFFu : l ? l : 1u);
+}
+#endif
 static RAMHOT void step_hit(uint32_t t, const pattern_t *p, uint32_t s, uint32_t loop, const lmod_t *m)
 {
     uint32_t r = p->rat[t][s], n, vel = p->step[t][s].volume & STEP_VOLUME_MASK, note = snote(p, t, s);
     uint32_t occ = (loop << 6 | s) + 1u, ln = step_len(p, t, s);
+#if FMONACID
+    if (A3_ON(t)) {
+        a3_step_hit(t, p, s);
+        return;
+    }
+#endif
     if (!main_on(p, t, s)) {                         /* 19d: DENSITY's ghost: the track's last note, no locks */
         sq.last_on |= 1u << t;
         seq_trigger(t, 0, 0, dens_ghost_vel(t, s, loop), sq.lnote[t]);
