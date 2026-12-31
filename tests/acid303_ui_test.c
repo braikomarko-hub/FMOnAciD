@@ -315,6 +315,29 @@ int main(int argc, char **argv)
             bad += par_unheard(D2, A3_DV_PAR(i, D2)) != 2u;
         check(!bad && !par_unheard(0, A3_DV_PAR(3u, 0)), "dEVILish's 13 places read as unheard on the 303 track (SPELLS and WANDER skip them); on D1 they are the LXR's");
     }
+    /* ---- Control All leaves a 303 track's dEVILish alone ---- */
+    {
+        uint32_t i, bad = 0, sw = par[A3_DV_PAR(12u, D2)];
+        uint8_t was[13];
+        static const uint8_t SS[4] = {S_FM, S_CLICK, S_FILTER, S_AEG};
+        for (i = 0; i < 13u; i++)
+            was[i] = par[A3_DV_PAR(i, D2)];
+        for (i = 0; i < 4u; i++) {
+            uint32_t h, k;
+            for (h = 0; h < 2u; h++)
+                for (k = 0; k < 4u; k++)
+                    bad += ca_par_at(0, SS[i], h, k, D2) != 0u;
+        }
+        check(!bad, "Control All from Drum 1's FM, TRANSIENT, FILTER, AMP EG pages: nothing of the 303 track's");
+        check(ca_par_at(0, S_MIX, 0, 0, D2) != 0u, "(its MIX page is still reached)");
+        ui.track = D2; ui.sect = S_FM; ui.half = 0;
+        btns |= 1u << B_OCTUP; web_buttons(btns); run_ms(40);
+        turn(EN_K3, 2);
+        btns &= ~(1u << B_OCTUP); web_buttons(btns); run_ms(40);
+        for (bad = 0, i = 0; i < 13u; i++)
+            bad += i != 1u && par[A3_DV_PAR(i, D2)] != was[i];
+        check(!bad && par[A3_DV_PAR(12u, D2)] == sw, "OCT+ and a knob on dEVILish's page: that knob at most, nothing else");
+    }
     /* ---- RUMBLE: a model of Drum 1 (LXRACK's DR): the LXR kick and its rumble ---- */
     {
         uint32_t i, mx = 0, e0 = 0, e1 = 0;

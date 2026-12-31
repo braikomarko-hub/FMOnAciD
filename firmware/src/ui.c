@@ -94,7 +94,7 @@ static struct {
     uint8_t perf;                    /* the white keys roll (PERF, and the sound pages opened from it) */
     uint8_t kplay;                   /* 0.8: the keys play the track's voice (KEYS, and the sound pages opened from it) */
     uint8_t koct, knote;             /* .. KEYS' octave (3: the keys from F3), the last note played */
-    uint8_t a3_layer, a3_last, a3_st, a3_ed;   /* (a3_st: the step keyboard's step; a3_ed: the one Accent and Slide turn) */       /* FMOnAcid: a 303 track's grid layer (0 NOTE, 1 b.ACC, 2 b.SLd); the note last
+    uint8_t a3_layer, a3_last, a3_st, a3_ed, a3_trk;   /* (a3_st: the step keyboard's step; a3_ed: the one Accent and Slide turn) */       /* FMOnAcid: a 303 track's grid layer (0 NOTE, 1 b.ACC, 2 b.SLd); the note last
                                       * deleted there (0: none yet, C2), as the T-8's */
     uint8_t kkey;                    /* .. 19b: the key that played it (its release lets a GATE voice go), 0xFF none */
     uint8_t ktrack;                  /* .. (after 1.4.3: the track it played on: a black key may pick another meanwhile) */
@@ -415,7 +415,17 @@ static pattern_t *shown_pat(void);
 /* FMOnAcid: the T-8's keyboard mode: KEYS with REC on, stopped, on a 303 track: a key writes its note into the step
  * shown (St. n) and goes to the next; OCT- held: a tie. Accent and Slide turn the step just written (or the one the
  * Step knob went to) */
-static int a3_stepkb(void) { return ui.mode == M_KEYS && sq.rec && !sq.running && A3_ON(ui.track); }
+static int a3_stepkb(void)
+{
+    if (!(ui.mode == M_KEYS && sq.rec && !sq.running && A3_ON(ui.track)))
+        return 0;
+    if (ui.a3_trk != ui.track || ui.a3_st >= track_len(shown_pat(), ui.track)) {   /* (another track, or the track
+                                                      * made shorter: from St. 1) */
+        ui.a3_trk = ui.track;
+        ui.a3_st = ui.a3_ed = 0;
+    }
+    return 1;
+}
 /* dEVILish's pages on a 303 track: FM's and TRANSIENT's sections (their LXR knobs are not heard there).  The knob on
  * place k of half h (-1: none): the switch, OVDR FM TRCK / VDEC SLID ADEC SATK // SWP SPD MUFF CUTX / ENVX */
 static int32_t a3_dv_at(uint32_t s, uint32_t h, uint32_t k)
@@ -2478,6 +2488,9 @@ static uint32_t ca_par_at(uint32_t tr, uint32_t s, uint32_t h, uint32_t k, uint3
 {
     const uint16_t *a = LXR_PAGES[track_page(tr)][s], *b;
     uint32_t j = lxr_knob(s, h, k), i, t, n = 0;
+    if (u < 3u && A3_ON(u) && (s == S_OSC || s == S_AEG || s == S_FM || s == S_CLICK || s == S_FILTER))
+        return 0;                                    /* (FMOnAcid: a 303 track has none of the LXR's voice: Control All
+                                                      * leaves those knobs, where dEVILish is kept, as they are) */
     if (s >= S_SHAPE || s == S_LFO || (s == S_FILTER && h))   /* (Elixir's: blocks of six, the voice's own; the LFOs) */
         return sect_par(u, s, h, k);
     if (!(t = ca_name(a[j])))
@@ -2787,7 +2800,7 @@ static void knob_turn(uint32_t k, int32_t n)
     ui.hot = (uint8_t)(k + 1u);
     ui.hot_ms = fm1_ms;
     if ((ui.copy || ca_rm) && ui.mode == M_SOUND && ui.held_step < 0 && !ui.sb_open && !ui.kb_open &&
-        !ca_isout(ui.track)) {
+        !ca_isout(ui.track) && !a3_dv_sect(ui.track, ui.sect)) {   /* (dEVILish's pages: this track's alone) */
         control_all(k, step);                        /* 0.11: OCT+ held: every voice (Phase 17: or by MIDI) */
         return;
     }

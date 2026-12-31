@@ -642,14 +642,15 @@ shape:
     } else {
         shape_block(v, buf);
     }
+#if FMONACID
+    if (vi == 0u && rum_on)                          /* (Drum 1 on RUMBLE: the kick gives way, its rumble is added;
+                                                      * before the volume, so the track's volume turns both down) */
+        rum_block(buf);
+#endif
     for (i = 0; i < BLOCK; i++) {                    /* the mixer volume, smoothed (MixerPageFilter, 0.01) */
         v->vol_s += div100((v->vol << 9) - v->vol_s);
         buf[i] = (int16_t)((buf[i] * (v->vol_s >> 9)) >> 15);
     }
-#if FMONACID
-    if (vi == 0u && rum_on)                          /* (Drum 1 on RUMBLE: the kick gives way, its rumble is added) */
-        rum_block(buf);
-#endif
 }
 
 /* 24: SN, CY, HH on MICRO: its sound for the voice's own, then the filter, the volume (and velocity: VOL MOD; not the

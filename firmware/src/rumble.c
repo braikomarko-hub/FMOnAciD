@@ -46,7 +46,8 @@ static __attribute__((noinline)) void rum_set(int on)
     if (rum_on == (uint8_t)(on != 0))
         return;
     rum_on = (uint8_t)(on != 0);
-    rumb.alive = 0;                                  /* (nothing sounds until the next hit) */
+    rumb.alive = 0;                                  /* (nothing sounds until the next hit, and the kick is whole) */
+    rumb.age = 0;
     for (i = 0; i < RUM_LAT; i++)
         rum_dly[i] = 0;
 }

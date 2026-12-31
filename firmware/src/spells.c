@@ -659,6 +659,9 @@ static void sp_kick(const spell_t *S, const spc_t *c)
 {
     const kick_t *K = &KICK[S - SPELL];
     uint32_t k, md = par[PAR_MODEL1], amt = c->sm;
+    if (A3_ON(0))                                    /* (FMOnAcid: Drum 1 on the 303 is no kick: its LXR knobs keep
+                                                      * dEVILish) */
+        return;
     for (k = 0; k < NKK; k++) {                      /* (the kick's knobs) */
         int32_t lo = K->r[k][0], hi = K->r[k][1], cur = par[KK_PAR[k]], tg;
         uint32_t a = k <= KK_DEC ? amt * (127u - c->c[3]) >> 7 : amt;   /* (PROTECTION keeps pitch and decay) */
