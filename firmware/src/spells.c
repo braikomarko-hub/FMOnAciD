@@ -376,7 +376,7 @@ static void sp_defaults(void)
 static int sp_is_rcp(void) { return sp.sel >= NSPELL; }
 static uint32_t sp_spell(void) { return sp_is_rcp() ? rcp[sp.sel - NSPELL].spell - 1u : sp.sel; }
 static uint8_t *sp_knobs(void) { return sp_is_rcp() ? rcp[sp.sel - NSPELL].k : sp.k[sp.sel]; }
-static int sp_castable(void) { return sp.tracks && !sp.rolling; }
+static int sp_castable(void) { return SP_TRK && !sp.rolling; }
 
 /* ------------------------------------------------------------- sound --- */
 typedef struct { uint16_t cats; uint8_t sm, pm, dens, chaos, c[4]; uint8_t all, mot, free; } spc_t;   /* a cast's
@@ -659,8 +659,7 @@ static void sp_kick(const spell_t *S, const spc_t *c)
 {
     const kick_t *K = &KICK[S - SPELL];
     uint32_t k, md = par[PAR_MODEL1], amt = c->sm;
-    if (A3_ON(0))                                    /* (FMOnAcid: Drum 1 on the 303 is no kick: its LXR knobs keep
-                                                      * dEVILish) */
+    if (A3_ON(0))                                    /* (FMOnAcid: Drum 1 a 303: no kick) */
         return;
     for (k = 0; k < NKK; k++) {                      /* (the kick's knobs) */
         int32_t lo = K->r[k][0], hi = K->r[k][1], cur = par[KK_PAR[k]], tg;
@@ -885,7 +884,7 @@ static void sp_motion(const spell_t *S, const pattern_t *p, const spc_t *c)
     if (!c->mot)
         return;
     for (t = 0; t < NTRACK; t++)
-        if (((sp.tracks >> t) & 1u) && !sp_prot(t, c))
+        if (((SP_TRK >> t) & 1u) && !sp_prot(t, c))
             l[n++] = (uint8_t)t;
     want = sp.mot == SPMO_ONE ? 1u : sp.mot == SPMO_FEW ? 2u : sp.mot == SPMO_MANY ? (n + 1u) / 2u + (n > 4u) : 0u;
     for (i = 0; i < want && i < n; i++) {            /* (want of them, at random) */
@@ -1128,7 +1127,7 @@ static void sp_melody(const spell_t *S, pattern_t *p, const spc_t *c)
         return;
     for (t = 1; t < 3u; t++) {
         uint8_t *g = p->mel[t];
-        if (!((sp.tracks >> t) & 1u) || sp_rnd(128) >= (M->chance * (64u + c->pm) >> 7))
+        if (!((SP_TRK >> t) & 1u) || sp_rnd(128) >= (M->chance * (64u + c->pm) >> 7))
             continue;
         if (!p->scale || p->scale >= NSCALE) {
             p->scale = S == &SPELL[SP_DUB] ? SC_MINPENT : SCL[sp_rnd(c->chaos > 64u ? 6u : 4u)];
@@ -1154,7 +1153,7 @@ static void sp_links(const spell_t *S, pattern_t *p, const spc_t *c)
     if (!(S->fl & SF_LINKS) || !(c->cats & SC_LINKS) || !c->pm)
         return;
     for (i = 0; i < NTRACK; i++)
-        if ((sp.tracks >> i) & 1u)
+        if ((SP_TRK >> i) & 1u)
             ord[n++] = (uint8_t)i;
     if (n < 2u)
         return;
@@ -1165,7 +1164,7 @@ static void sp_links(const spell_t *S, pattern_t *p, const spc_t *c)
         ord[j] = x;
     }
     for (l = 0; l < NLINK; l++)                      /* (the links into a picked track: made again) */
-        if ((p->link[l][1] & 15u) && ((sp.tracks >> (p->link[l][0] >> 3 & 7u)) & 1u)) {
+        if ((p->link[l][1] & 15u) && ((SP_TRK >> (p->link[l][0] >> 3 & 7u)) & 1u)) {
             memset(p->link[l], 0, 4);
             sp.nstep++;
         }
@@ -1268,7 +1267,7 @@ static void sp_cast(uint32_t seed)                   /* the spell on the targets
     c.dens = kk[SPK_DENS];
     c.chaos = kk[SPK_CHAOS];
     memcpy(c.c, kk + SPK_C1, 4);
-    c.all = sp.tracks == (1u << NTRACK) - 1u;
+    c.all = SP_TRK == (1u << NTRACK) - 1u;
     c.mot = (uint8_t)((sp.mask & SC_LEN) && c.pm);   /* (MOTION: any spell) */
     if (!c.sm)
         c.cats &= (uint16_t)~SC_SOUND;
@@ -1277,11 +1276,11 @@ static void sp_cast(uint32_t seed)                   /* the spell on the targets
     if ((S->fl & SF_SCALE) && (c.cats & SC_NOTES) && c.pm && (!p->scale || p->scale >= NSCALE)) {
         static const uint8_t SCL[6] = {SC_MINPENT, SC_MAJPENT, SC_DORIAN, SC_LYD, SC_HIRA, SC_PELOG};
         p->scale = SCL[sp_rnd(6)];
-        p->sfollow |= sp.tracks & 7u;
+        p->sfollow |= SP_TRK & 7u;
         sp.nstep++;
     }
     for (t = 0; t < NTRACK; t++) {                   /* the voices (the hats' once) */
-        if (!((sp.tracks >> t) & 1u) || ((vdone >> (v = track_voice(t))) & 1u))
+        if (!((SP_TRK >> t) & 1u) || ((vdone >> (v = track_voice(t))) & 1u))
             continue;
         vdone |= 1u << v;
         if (S == &SPELL[SP_FAMILIAR]) {              /* (LIMITS: only on the voices it took) */
@@ -1302,7 +1301,7 @@ static void sp_cast(uint32_t seed)                   /* the spell on the targets
                 sp_lfo(v, &c, S == &SPELL[SP_RITUAL]);
             if (S->fl & SF_XMOD) {
                 uint32_t u = sp_rnd(NTRACK);
-                if ((sp.tracks >> u) & 1u)
+                if ((SP_TRK >> u) & 1u)
                     sp_xmod(v, track_voice(u), &c);
             }
             if (v == 0u && (S->fl & SF_DUB) && c.c[3] > 32u) {   /* (HAUNTED DUB's dry kick) */
@@ -1314,12 +1313,12 @@ static void sp_cast(uint32_t seed)                   /* the spell on the targets
             sp_safe(v, &c);
         }
     }
-    if ((c.cats & SC_PITCH) && !c.free && S != &SPELL[SP_FAMILIAR] && (sp.tracks & 6u) && par[PAR_COARSE3] < par[PAR_COARSE2] + 3u)   /* (D3 above D2) */
+    if ((c.cats & SC_PITCH) && !c.free && S != &SPELL[SP_FAMILIAR] && (SP_TRK & 6u) && par[PAR_COARSE3] < par[PAR_COARSE2] + 3u)   /* (D3 above D2) */
         sp_par(PAR_COARSE3, clamp32((int32_t)par[PAR_COARSE2] + 3 + (int32_t)sp_rnd(5), TOM[1][0], TOM[1][1]));
     sp_fx(S, &c);
     if (c.cats & SC_FX) {                            /* (LIMITS: the targets' sends; with every track, the shared) */
         for (t = 0; t < NTRACK; t++)
-            if (((sp.tracks >> t) & 1u) && ((lim >> track_voice(t)) & 1u)) {
+            if (((SP_TRK >> t) & 1u) && ((lim >> track_voice(t)) & 1u)) {
                 v = track_voice(t);
                 if (par[PAR_REV_SEND1 + v] > sp.lim[SPL_RVS])
                     sp_par(PAR_REV_SEND1 + v, sp.lim[SPL_RVS]);
@@ -1337,7 +1336,7 @@ static void sp_cast(uint32_t seed)                   /* the spell on the targets
     }
     sp_motion(S, p, &c);
     for (t = 0; t < NTRACK; t++)                     /* the steps */
-        if ((sp.tracks >> t) & 1u) {
+        if ((SP_TRK >> t) & 1u) {
             sp_track(S, p, t, &c, &nrat);
             if ((S->fl & SF_MUTATE) && (c.cats & SC_LINKS) && c.c[2] > 90u && p->gen[t][0] == GEN_OFF &&
                 sp_rnd(128) < c.pm) {                /* (EVOLUTION up: MUTATE moves the steps, a little, bar by bar) */
@@ -1356,7 +1355,7 @@ static void sp_cast(uint32_t seed)                   /* the spell on the targets
         for (i = 0; i < track_len(p, t); i++)
             on += main_on(p, t, i);
     if (!on && (c.cats & SC_HITS)) {
-        for (t = 0; t < NTRACK && !((sp.tracks >> t) & 1u); t++)
+        for (t = 0; t < NTRACK && !((SP_TRK >> t) & 1u); t++)
             ;
         if (t < NTRACK)
             main_set(p, t, 0, 1);
@@ -1373,7 +1372,7 @@ static void sp_snapshot(void)                        /* the state a cast starts 
     undo_t = -1;                                     /* (upat is the spell's now: no track's UNDO, no DENSITY's) */
     dundo = 0;
     for (i = 0; i < KIT_LEN; i++) {
-        ca_snap[i] = par[kit_par(i)];
+        ca_snap[i] = *kpar(kit_par(i));
         ca_msnap[i] = morph_par[i];
     }
     sp.pend = !(lk_bad & 4u);                        /* (1.4: no REVERSE if its locks didn't fit) */
@@ -1389,7 +1388,7 @@ static void sp_restore(void)
     uint32_t i;
     pat_cp(&pat[sq.active], &upat);
     for (i = 0; i < KIT_LEN; i++) {
-        par[kit_par(i)] = ca_snap[i];
+        *kpar(kit_par(i)) = ca_snap[i];
         morph_par[i] = ca_msnap[i];
     }
     snd_post_all();
@@ -1401,7 +1400,7 @@ static void sp_cast_key(void)                        /* OCT+: the die rolls (sp_
 {
     if (sp.rolling)
         return;
-    if (!sp.tracks) {
+    if (!SP_TRK) {
         ui_message("PICK A TRACK FIRST (BLACK KEYS)");
         return;
     }

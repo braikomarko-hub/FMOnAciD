@@ -129,7 +129,7 @@ static void title_text(char *b, uint32_t n, uint32_t *pg, uint32_t *np)
     *np = mode_pages();
     switch (ui.mode) {
     case M_HOME:
-        put_str(b, A3_ON(ui.track) && ui.a3_layer ? (ui.a3_layer == 1u ? "b.ACC" : "b.SLd") : "PATTERN", n);
+        put_str(b, "PATTERN", n);
         break;
     case M_PATTERN: put_str(b, "PATTERNS", n); break;
     case M_SONG:                                     /* (37: ROWS: what OCT+ does, as ACTION's) */
@@ -146,8 +146,7 @@ static void title_text(char *b, uint32_t n, uint32_t *pg, uint32_t *np)
             put_str(b + str_len(b), SECT_NAME[ui.sect], n - str_len(b));
         } else {
             put_str(b, morph_editing() ? "MORPH: " : "", n);   /* (1.4: the knobs edit the morph kit) */
-            put_str(b + str_len(b), a3_dv_sect(ui.track, ui.sect) ? (ui.sect == S_FM ? "dEVILish" : "dEVILish 2")
-                                    : SECT_NAME[ui.sect], n - str_len(b));
+            put_str(b + str_len(b), SECT_NAME[ui.sect], n - str_len(b));
         }
         if (z > 1u) {                                /* 29: the section's page of its pages */
             char d[8];
@@ -216,12 +215,7 @@ static void title_text(char *b, uint32_t n, uint32_t *pg, uint32_t *np)
     case M_LOAD: put_str(b, "LOAD ", n); put_str(b + 5, IO_NAME[ui.io_type], n - 5); break;
     case M_RECOPT: put_str(b, "RECORD", n); break;
     case M_KEYS:
-        if (a3_stepkb()) {                           /* (FMOnAcid: the T-8's "St. n") */
-            put_str(b, "St. ", n);
-            put_int(b + 4, (int32_t)ui.a3_st + 1);
-        } else {
-            put_str(b, "KEYS", n);
-        }
+        put_str(b, "KEYS", n);
         break;
     default: b[0] = 0; break;
     }
@@ -286,16 +280,27 @@ static void ovl_poll(void)
         cat(ovl_why, PART[best], sizeof ovl_why);
     }
 }
+#if FMONACID
+#include "acid303_draw.c"
+#endif
 static void draw_title(void)
 {
-    char b[40];
+    char b[40], r[16] = {0};
+    int a3t = 0;
     uint32_t pg, np, s, t = ui.track, mo, i, ovl, blink;
     ovl_poll();
     ovl = ovl_on;
     blink = ovl && (fm1_ms / 250u) & 1u;
     mo = !ovl && (sq.erase || msg_on());             /* (1.3: erasing under REC: said while held) */
     title_text(b, sizeof b, &pg, &np);
-    s = sig_add(ui.mode, t);
+#if FMONACID
+    a3t = a3_title(b, sizeof b, r, sizeof r);        /* (FMOnAcid: a 303 track's) */
+    if (a3t)
+        pg = np = 0;
+#endif
+    s = sig_add(ui.mode, t | (uint32_t)a3t << 8);
+    for (i = 0; r[i]; i++)
+        s = sig_add(s, (uint8_t)r[i]);
     for (i = 0; b[i]; i++)                           /* (the text itself: a title that changes on its page) */
         s = sig_add(s, (uint8_t)b[i]);
     s = sig_add(s, pg | np << 8 | mo << 16 | ui.step << 20);
@@ -321,6 +326,9 @@ static void draw_title(void)
         x -= text_w(&AF_S, "SAVE") + 4;
         cv_text(x, CAP_IN(S, 20), &AF_S, "SAVE", T_THEME);
         cv_text_fit(34, CAP_IN(S, 20), &AF_S, b, T_TEXT, T_BG, x - 34 - 8);
+    } else if (a3t) {
+        cv_text_r(236, CAP_IN(S, 20), &AF_S, r, T_MID, T_BG);
+        cv_text_fit(34, CAP_IN(S, 20), &AF_S, b, T_TEXT, T_BG, 196 - text_w(&AF_S, r));
     } else
         cv_text_fit(34, CAP_IN(S, 20), &AF_S, b, T_TEXT, T_BG, np > 8u ? 158 : 236 - 34 - (int32_t)np * 7 - 4);
     if (np > 8u && !mo && !ovl) {                    /* the page: n / pages (many: the sound pages) */
@@ -461,11 +469,6 @@ static void draw_col(uint32_t c)
                 cv_rect(x0, y + ROW_H / 2 - 1, w, 3, ux_mix(play ? T_SEL : bg, col, 40));
             }
         }
-        if (on && A3_ON(t) && (pt->lhi[t][st] & A3L_TIE)) {   /* (FMOnAcid: a tie: the note before, held: a low bar) */
-            cv_rect(0, y + ROW_H / 2 - 2, CELL_W, 4, ux_mix(play ? T_SEL : bg, col, 55));
-            if (pt->lhi[t][st] & A3L_SLD)
-                cv_rect(CELL_W - 3, y + ROW_H / 2 - 1, 3, 2, T_ACCENT);
-        } else
         if (on) {
             uint32_t vel = x->volume & STEP_VOLUME_MASK, h = 4u + vel * 8u / 127u;
             uint16_t fill = ux_mix(play ? T_SEL : bg, col, 45 + (int32_t)vel * 55 / 127);
@@ -539,7 +542,7 @@ static void draw_bars(void)
 static void draw_grid(void)
 {
     uint32_t c;
-    if (!body_is_grid) {                            /* (the body showed something else: the grid all over) */
+    if (body_is_grid != 1u) {                            /* (the body showed something else: the grid all over) */
         body_is_grid = 1;
         rsig[R_LABELS] = rsig[R_BARS] = 0;
         for (c = 0; c < 16u; c++)
@@ -682,7 +685,7 @@ static void draw_clear(int32_t y0)
         char r[24];
         cv_text_in(10, 44, 220, &AF_M, CLEAR_NAME[CL_PAR_LK], T_ACCENT, T_SURF);
         if (ui.clear_par)
-            lk_name(r, sizeof r, par_to_autodest(ui.clear_par - 1u));
+            lk_name(r, sizeof r, ui_lkc(ui.clear_par - 1u));
         cv_text_in(10, 62, 220, &AF_S, ui.clear_par ? r : "Turn the knob whose locks go", ui.clear_par ? T_TEXT : T_MID,
                    T_SURF);
         cv_text_in(10, 78, 220, &AF_S, ui.clear_par ? "OCT+ again: clear them" : "", T_TEXT, T_SURF);
@@ -724,7 +727,7 @@ static void draw_dx_ask(int32_t y0)
         return;
     }
     cv_text_in(6, 45, 228, &AF_S, fx_first() < FX_NAPP ? FX_APPS[fx_first()].backup : "", T_MID, T_SURF);
-    cv_text_in(6, 61, 228, &AF_M, ui.dx_ask == 2u ? "SURE? ERASE IT" : "ERASE IT FOR ELIXIR?", T_ACCENT, T_SURF);
+    cv_text_in(6, 61, 228, &AF_M, ui.dx_ask == 2u ? "SURE? ERASE IT" : FMONACID ? "ERASE IT?" : "ERASE IT FOR ELIXIR?", T_ACCENT, T_SURF);
     cv_text_in(6, 85, 228, &AF_S, ui.dx_ask == 2u ? "OCT+ again: erase" : "OCT+ twice: erase", T_TEXT,
                T_SURF);
     cv_text_in(6, 99, 228, &AF_S, "OCT-: keep it, save nothing", T_MID, T_SURF);
@@ -926,6 +929,12 @@ static void lk_name(char *b, uint32_t n, uint32_t c)  /* a lock's parameter as i
         put_str(b, "RUSH", n);
         return;
     }
+#if FMONACID
+    if (c >= A3_LK && c < A3_LK + A3K_N) {           /* (FMOnAcid: the 303's knobs) */
+        card_name(b, n, VP_A3K + c - A3_LK);
+        return;
+    }
+#endif
     card_name(b, n, p);
     if (v < 6u && n > 4u && !(b[0] == VOICE_SHORT[v][0] && b[1] == VOICE_SHORT[v][1])) {   /* (not "D1 D1 fx") */
         uint32_t i = str_len(b) + 3u < n ? str_len(b) + 1u : n - 3u;
@@ -1289,14 +1298,8 @@ static void draw_keys(int32_t y0)
     {
         static const char *const L1[2] = {"OCT- + KEY", "accent"}, *const LR[2] = {"REC", "the notes go into the steps"};
         static const char *const L2[4] = {"ALGORITHM", "track", "OCT- + EDIT", "grid"};
-        static const char *const LS[2] = {"KEY", "note, next step"}, *const LT[4] = {"OCT- + KEY", "tie", "REC", "off"};
-        if (a3_stepkb()) {                           /* (FMOnAcid: the step keyboard's own two lines) */
-            help_pairs(8, 96, LS, 1);
-            help_pairs(8, 112, LT, 2);
-        } else {
-            help_pairs(8, 96, sq.rec && sq.running ? LR : L1, 1);
-            help_pairs(8, 112, L2, 2);
-        }
+        help_pairs(8, 96, sq.rec && sq.running ? LR : L1, 1);
+        help_pairs(8, 112, L2, 2);
     }
 }
 
@@ -1935,6 +1938,17 @@ static const char *const *crumb_at(uint32_t *ng, uint32_t *cur, uint32_t *np, ui
     uint32_t i, n, g;
     *np = 0;
     *pi = 0;
+#if FMONACID
+    if (ui.mode == M_SOUND && A3_ON(ui.track)) {     /* (FMOnAcid: the 303's pages) */
+        static const char *const CR_A3[5] = {"SOUND", "dEVILish", "SHAPE", "INS", "SENDS"};
+        g = a3_page();
+        *cur = !g ? 0u : g < 4u ? 1u : g - 2u;
+        *np = *cur == 1u ? 3u : 1u;
+        *pi = *cur == 1u ? g - 1u : 0u;
+        *ng = 5;
+        return CR_A3;
+    }
+#endif
     if (ui.mode == M_SOUND) {
         uint8_t l[NSPG][2];
         n = sound_pages(l);
@@ -2059,6 +2073,11 @@ static uint32_t sound_sig(void)
                                          (uint32_t)MDL_T(0) << 10 | (uint32_t)MDL_T(1) << 16 |
                                          (uint32_t)MDL_T(2) << 22);
     uint32_t v = track_voice(ui.track);
+#if FMONACID
+    if (A3_ON(ui.track))
+        for (k = 0; k < A3K_N; k++)
+            s = sig_add(s, a3_kn[ui.track][k]);
+#endif
     s = sig_add(s, (uint32_t)MI_T(v));            /* (24: MICRO's knobs) */
     for (h = 0; h < 2u; h++)
         for (k = 0; k < 4u; k++) {
@@ -2204,6 +2223,14 @@ static void draw_body(void)
             for (i = 0; i < 8u; i++)
                 s = sig_add(s, (uint8_t)m[i] | (uint32_t)(uint8_t)kit_names[kit_loaded][i] << 8);
         }
+#if FMONACID
+    } else if (a3u.pick) {                           /* (FMOnAcid: the machine picker, the tools) */
+        fn = draw_a3_pick;
+        s = sig_add(306, a3u.pick);
+    } else if (a3u.seq && a3_line()) {
+        fn = draw_a3_tools;
+        s = a3_toolsig();
+#endif
     } else if (shift_menu() && !ui.fine && !ui.clear_open) {   /* (1.0: a knob turned: the page, fine adjust) */
         fn = draw_shift_legend;
         s = 1;
@@ -2341,6 +2368,12 @@ static void draw_body(void)
             draw_grid();
             return;
         default:
+#if FMONACID
+            if (a3_line()) {                         /* (FMOnAcid: a 303 track's line) */
+                draw_a3_line();
+                return;
+            }
+#endif
             draw_grid();
             return;
         }
@@ -2509,17 +2542,14 @@ static void card_name(char *b, uint32_t n, uint32_t p)
     }
     case VP_TRACK_VOL: put_str(b, "Volume", n); return;
 #if FMONACID
-    case VP_A3_NOTE: put_str(b, "Note", n); return;
-    case VP_A3_ACC: put_str(b, "Accent", n); return;
-    case VP_A3_SLD: put_str(b, "Slide", n); return;
-    case VP_A3_LAYER: put_str(b, "Layer", n); return;
-    case VP_A3_ST: put_str(b, "Step", n); return;
-    case VP_DV ... VP_DV_LAST: {
-        static const char *const N[13] = {"OVDR", "FM", "TRCK", "VDEC", "SLID", "ADEC", "SATK", "SWP", "SPD", "MUFF",
+    case VP_A3K ... VP_A3K_LAST: {
+        static const char *const N[20] = {"Cutoff", "Reso", "Env Mod", "Decay", "Accent", "Wave", "Tune",
+                                          "OVDR", "FM", "TRCK", "VDEC", "SLID", "ADEC", "SATK", "SWP", "SPD", "MUFF",
                                           "CUTX", "ENVX", "dEVILish"};
-        put_str(b, N[p - VP_DV], n);
+        put_str(b, N[p - VP_A3K], n);
         return;
     }
+    case VP_A3X: put_str(b, "Range X", n); return;
 #endif
     case VP_MASTER: put_str(b, "Master", n); return;
     case VP_DJ: put_str(b, ui.mode == M_FX ? "Filt" : "Mst filter", n); return;   /* (FX: its page names it) */
@@ -3323,28 +3353,24 @@ static void card_value(char *b, uint32_t n, uint32_t p, uint32_t v)
         return;
     case VP_TRACK_VOL: case VP_MASTER: put_int(b, (int32_t)v); return;
 #if FMONACID
-    case VP_A3_NOTE:                                 /* (as the T-8 says it: n.oFF, n.C0 .. n.C7, n.tie) */
-        if (!v || v > A3_NOTE_N) {
-            put_str(b, v ? "TIE" : "OFF", n);
-        } else {
-            char nb[8];
-            note_name(nb, v + 11u);                  /* (C0 at 1: note 60 plays C2) */
-            put_str(b, nb, n);
-        }
-        return;
-    case VP_A3_ACC: put_str(b, v ? "A.On" : "A.OFF", n); return;
-    case VP_A3_SLD: put_str(b, v ? "S.On" : "S.OFF", n); return;
-    case VP_A3_LAYER: put_str(b, v == 1u ? "b.ACC" : v ? "b.SLd" : "NOTE", n); return;
-    case VP_A3_ST: put_int(b, (int32_t)v + 1); return;
-    case VP_DV ... VP_DV_LAST: {
+    case VP_A3K ... VP_A3K_LAST: {
         static const char *const SW[3] = {"ACID", "WHST", "SELF"}, *const SP[3] = {"FAST", "NORM", "SLOW"},
                                  *const MU[3] = {"OFF", "SOFT", "HARD"};
-        uint32_t i = p - VP_DV;
-        if (i < 7u)
+        uint32_t i = p - VP_A3K;
+        if (i == A3K_WAVE)
+            put_str(b, v ? "SQR" : "SAW", n);
+        else if (i == A3K_TUNE)                      /* (cents, 10 a step) */
+            put_int(b, ((int32_t)v - 64) * 10);
+        else if (i < A3K_DV + 7u)
             put_int(b, (int32_t)v);
         else
-            put_str(b, i == 7u ? SW[v > 2u ? 2u : v] : i == 8u ? SP[v > 2u ? 2u : v] : i == 9u ? MU[v > 2u ? 2u : v]
-                       : v ? "ON" : "OFF", n);
+            put_str(b, i == A3K_DV + 7u ? SW[v > 2u ? 2u : v] : i == A3K_DV + 8u ? SP[v > 2u ? 2u : v]
+                       : i == A3K_DV + 9u ? MU[v > 2u ? 2u : v] : v ? "ON" : "OFF", n);
+        return;
+    }
+    case VP_A3X: {                                   /* (the two range switches: CUTX, ENVX) */
+        static const char *const X[4] = {"OFF", "CUTX", "ENVX", "BOTH"};
+        put_str(b, X[v & 3u], n);
         return;
     }
 #endif
@@ -3560,13 +3586,14 @@ static void draw_card(uint32_t k, uint32_t p)
 {
     char nm[24], v[24];
     uint32_t val, mn, mx, s;
-    int lock = 0, hot = !ux_still && ui.hot == k + 1u, idle = (ui.mode == M_SOUND && p != VP_NONE && par_unheard(ui.track, p)) ||
+    int lock = 0, frame = 0, hot = !ux_still && ui.hot == k + 1u, idle = (ui.mode == M_SOUND && p != VP_NONE && par_unheard(ui.track, p)) ||
                                                  vp_dead(p);
     uint16_t bg = T_SURF, fg = T_TEXT;
     int32_t x0 = (int32_t)k * 60;
-    if (p != VP_NONE && ui.held_step >= 0 && par_lockable(p) && ui.mode != M_STEP) {
-        int32_t g = lk_get(shown_pat(), ui.track, (uint32_t)ui.held_step, par_to_autodest(p));
-        lock = 1;
+    if (p != VP_NONE && ui.held_step >= 0 && ui_lkc(p) && ui.mode != M_STEP) {
+        int32_t g = lk_get(shown_pat(), ui.track, (uint32_t)ui.held_step, ui_lkc(p));
+        lock = !a3_steps() || g >= 0;                /* (FMOnAcid: on a 303 track, lit and framed where it is locked) */
+        frame = a3_steps() && g >= 0;
         val = g >= 0 ? (uint32_t)g : vp_get(p);
     } else {
         val = p == VP_NONE ? 0u : vp_get(p);
@@ -3574,6 +3601,7 @@ static void draw_card(uint32_t k, uint32_t p)
     mn = p == VP_NONE ? 0u : vp_min(p);
     mx = p == VP_NONE ? 1u : vp_max(p);
     s = sig_add(p, val);
+    s = sig_add(s, (uint32_t)frame);
     s = sig_add(s, hot | lock << 1 | fx.type << 2 | ui.mode << 8);
     s = sig_add(s, ui.msel | (uint32_t)pfs.m[p >= VP_M1 && p <= VP_M4 ? p - VP_M1 : ui.msel & 3u].par << 4 |
                        (uint32_t)shown_pat()->gen[ui.track][0] << 20 |
@@ -3620,6 +3648,8 @@ static void draw_card(uint32_t k, uint32_t p)
     } else {
         cv_rect(28, CARD_H / 2 - 2, 4, 1, T_LINE);
     }
+    if (frame)
+        cv_frame(2, 2, 56, CARD_H - 6, T_ACCENT);
     cv_rect(26, 0, 8, 2, hot ? T_ACCENT : T_LINE);  /* (the knob above it) */
     cv_blit((uint32_t)x0, CARD_Y);
 }

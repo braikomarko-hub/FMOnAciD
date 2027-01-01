@@ -67,6 +67,7 @@ static uint32_t ui_pattern(void) { return host_pattern; }
 static int ui_step_note_edit(uint32_t note) { (void)note; return 0; }
 
 #include "../firmware/src/seq.c"
+#include "../firmware/src/acid303_mach.c"
 #include "../firmware/src/perform.c"
 #include "../firmware/src/params.c"
 #include "../firmware/src/midi.c"

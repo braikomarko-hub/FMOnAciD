@@ -98,7 +98,7 @@ static void kit_init_par(void)                       /* the init kit into the ed
     uint32_t i;
     kit_init_values(k);
     for (i = 0; i < KIT_LEN; i++)
-        par[kit_par(i)] = k[i];
+        *kpar(kit_par(i)) = k[i];
     kit_loads++;
 }
 
@@ -146,7 +146,7 @@ static void kit_put(uint32_t n, const uint8_t *k)    /* .. into slot n */
             while (b_ < w_) { acc_ |= (uint32_t)s_[o_++] << b_; b_ += 8u; } \
             put(i_, acc_ & ((1u << w_) - 1u)); acc_ >>= w_; b_ -= w_; } } while (0)
 #define KIT_TO_BUF(i, v) (out[i] = (uint8_t)(v))
-#define KIT_TO_PAR(i, v) (par[kit_par(i)] = (uint8_t)(v))
+#define KIT_TO_PAR(i, v) (*kpar(kit_par(i)) = (uint8_t)(v))
 static void kit_get(uint32_t n, uint8_t *out)        /* slot n as a kit (kit layout) */
 {
     if (n >= NUM_KITS) {
@@ -183,7 +183,7 @@ static void kit_stash(uint32_t n)                    /* (straight from par[]: it
     if (n > KIT_SHARED)
         return;
     for (i = 0; i < KIT_LEN; i++) {
-        uint32_t w = kit_w[i], v = par[kit_par(i)], top = (1u << w) - 1u;
+        uint32_t w = kit_w[i], v = *kpar(kit_par(i)), top = (1u << w) - 1u;
         acc |= (v > top ? top : v) << b;
         b += w;
         while (b >= 8u) {
@@ -214,8 +214,8 @@ static void kit_save_ram(uint32_t n, int morph)
         return;
     for (i = 0; i < KIT_LEN; i++) {
         uint32_t p = kit_par(i);
-        k[i] = morph && morph_amt && !morph_excluded(p) ? (uint8_t)morph_mix(p, par[p], morph_par[i], morph_amt)
-                                                        : par[p];
+        k[i] = morph && morph_amt && !morph_excluded(p) ? (uint8_t)morph_mix(p, *kpar(p), morph_par[i], morph_amt)
+                                                        : *kpar(p);
     }
     kit_put(n, k);
     if (morph)                                       /* (1.4: a morph saved: the morph's slot, the kit's stays) */
@@ -268,8 +268,8 @@ static int morph_snap(int set)
     int mix = set && par[PAR_MORPH] && morph_amt;
     for (i = 0; i < KIT_LEN; i++) {                  /* (into k first: morph_mix reads morph_par's switches) */
         uint32_t p = kit_par(i);
-        k[i] = mix && par_sound(p) && !morph_excluded(p) ? (uint8_t)morph_mix(p, par[p], morph_par[i], morph_amt)
-                                                         : par[p];
+        k[i] = mix && par_sound(p) && !morph_excluded(p) ? (uint8_t)morph_mix(p, *kpar(p), morph_par[i], morph_amt)
+                                                         : *kpar(p);
     }
     memcpy(morph_par, k, KIT_LEN);
     morph_src = MS_SNAP;
@@ -287,8 +287,8 @@ static void morph_swap(void)
     for (i = 0; i < KIT_LEN; i++) {
         uint32_t p = kit_par(i);
         if (par_sound(p) && !morph_excluded(p)) {
-            uint8_t a = par[p];
-            par[p] = morph_par[i];
+            uint8_t a = *kpar(p);
+            *kpar(p) = morph_par[i];
             morph_par[i] = a;
         }
     }
@@ -450,7 +450,7 @@ static void kit_factory_load(uint32_t f)             /* one into the edit buffer
         return;
     kit_factory_values(f, k);
     for (i = 0; i < KIT_LEN; i++)
-        par[kit_par(i)] = k[i];
+        *kpar(kit_par(i)) = k[i];
     kit_loads++;
     snd_post_all();
 }

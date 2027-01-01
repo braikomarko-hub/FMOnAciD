@@ -66,6 +66,9 @@ static void engine_init(void)
             memcpy(kit_names[i], "Init    ", KIT_NAME_LEN);
         }
     }
+#if FMONACID
+    a3_defaults();
+#endif
     kit_init_values(morph_par);
     engine_globals_default();
     kit_load_ram(0);

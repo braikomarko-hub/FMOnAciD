@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* FMOnAcid: a 303 line played by Elixir's own sequencer (Drum 2 on the 303 model), with the voice's events and
+/* FMOnAcid: a 303 line played by Elixir's own sequencer (Drum 2 a 303), with the voice's events and
  * samples tapped (A3_TAP), for the comparison with the OCTA303 vFable model (tools/fmonacid/check_acid303.py seq).
  * Code written by Claude (Anthropic) for Marko Brajkovic.
  *
@@ -39,7 +39,6 @@ static void step(uint32_t s, int note, uint32_t flags)
 }
 #define A A3L_ACC
 #define S A3L_SLD
-#define TI A3L_TIE
 
 int main(int argc, char **argv)
 {
@@ -50,46 +49,46 @@ int main(int argc, char **argv)
         return 2;
     engine_init();
     master_q12 = 4096;
-    par_set(PAR_MODEL1 + T, MD_EN);                  /* the 303 */
-    par_set(PAR_MDECAY1 + T, 60);                    /* CUT */
-    par_set(PAR_MDAMP1 + T, 100);                    /* RES */
-    par_set(PAR_MMAT1 + T, 90);                      /* ENV */
-    par_set(PAR_MPOS1 + T, 40);                      /* DEC */
-    par_set(PAR_MEXC1 + T, 110);                     /* ACC */
-    par_set(PAR_MTENS1 + T, 0);                      /* WAVE: saw */
+    a3_machine(T, 1);                                /* the 303 */
+    {
+        static const uint8_t K[6] = {60, 100, 90, 40, 110, 0};   /* CUT RES ENV DEC ACC, WAVE: saw */
+        memcpy(a3_kn[T], K, 6);
+    }
     pat[0].len[T] = 32;
     step(0, 60, 0);          step(1, 60, A);          step(2, 72, S);          step(3, 63, S);
-    step(4, 67, 0);          /* 5 off */              step(6, 60, A | S);      step(7, 60, TI);
-    step(8, 58, 0);          step(9, 58, TI);         step(10, 58, TI | S);    step(11, 65, 0);
+    step(4, 67, 0);          /* 5 off */              step(6, 60, A | S);      step(7, 60, 0);
+    step(8, 58, S);          step(9, 58, S);          step(10, 58, S);    step(11, 65, 0);
     step(12, 60, S);         /* 13 off: 12's note ends by itself */
     step(14, 62, S);         step(15, 64, 0);         /* 15 never plays (chance 0): 14's note ends by itself */
     pat[0].step[T][15].prob = (uint8_t)(pat[0].step[T][15].prob & ~PROB_MASK);
-    step(16, 60, A);         step(17, 72, 0);         step(18, 72, TI);        /* 19 off */
-    step(20, 60, TI);        /* a tie on silence: a rest */
+    step(16, 60, A);         step(17, 72, S);         step(18, 72, 0);         /* 19 off */
+    step(20, 60, 0);
     step(21, 48, A | S);     step(22, 60, A);         step(23, 55, 0);
     step(24, 60, 0);         /* 25 off */             step(26, 67, S);         step(27, 67, S);
-    step(28, 70, 0);         step(29, 60, A);         step(30, 60, TI);        step(31, 60, 0);
+    step(28, 70, 0);         step(29, 60, A | S);     step(30, 60, 0);         step(31, 60, 0);
+    (void)lk_put(&pat[0], T, 4, A3_LK + A3K_CUT, 110);   /* (a step's locks of the 303's own knobs; 6 has none: back) */
+    (void)lk_put(&pat[0], T, 4, A3_LK + A3K_WAVE, 1);
+    (void)lk_put(&pat[0], T, 14, A3_LK + A3K_DEC, 120);
     for (k = 0; k < 16; k += 4)                      /* a kick under it, for the mix */
         main_set(&pat[0], 0, k, 1);
     pat_backup = pat[0];
     seq_start(1);
     while (n + BLOCK <= 44100u * 12u) {
         if (n == 64u * 3000u)                        /* a knob turned while it plays */
-            par_set(PAR_MDECAY1 + T, 95);
+            a3_kn[T][A3K_CUT] = 95;
         if (n == 64u * 4300u)
-            par_set(PAR_MDAMP1 + T, 127);
+            a3_kn[T][A3K_RES] = 127;
         if (n == 64u * 2000u) {                      /* dEVILish switched on while it plays, as its pages do it */
             static const uint8_t D[12] = {70, 0, 40, 64, 20, 50, 30, 1, 1, 1, 0, 1};
-            for (i = 0; i < 12u; i++)
-                par_set(A3_DV_PAR(i, T), D[i]);
-            par_set(A3_DV_PAR(12u, T), A3_DV_ON);
+            memcpy(&a3_kn[T][A3K_DV], D, 12);
+            a3_kn[T][A3K_DVON] = 1;
         }
         if (n == 64u * 3600u) {
-            par_set(A3_DV_PAR(1u, T), 50);           /* FM */
-            par_set(A3_DV_PAR(8u, T), 2);            /* SPD SLOW */
+            a3_kn[T][A3K_DV + 1] = 50;               /* FM */
+            a3_kn[T][A3K_DV + 8] = 2;                /* SPD SLOW */
         }
         if (n == 64u * 4800u)
-            par_set(A3_DV_PAR(12u, T), A3_DV_SET);   /* .. and off again */
+            a3_kn[T][A3K_DVON] = 0;                  /* .. and off again */
         if (n == 64u * 5600u)                        /* two loops and a bit, then STOP: what sounds lets go */
             seq_stop_now();
         engine_block(blk);

@@ -68,7 +68,7 @@ enum { VP_BASE = 0x400, VP_NONE = VP_BASE, VP_IO_TYPE, VP_IO_SLOT, VP_NAME_POS, 
        VP_GTAKES,                                    /* (0.24: what the global channel takes) */
        VP_DJRESO, VP_RMUTE,                          /* (0.24.3: the DJ filter's resonance; the remote's mute, solo) */
        VP_MVOL, VP_MOUT, VP_MOUT_LAST = VP_MOUT + NTRACK - 1,   /* (1.0: the master volume; a track's MIDI out) */
-       VP_A3_NOTE, VP_A3_ACC, VP_A3_SLD, VP_A3_LAYER, VP_A3_ST, VP_DV, VP_DV_LAST = VP_DV + 12,   /* (FMOnAcid: a 303 step's note, accent, slide; the grid's layer) */
+       VP_A3K, VP_A3K_LAST = VP_A3K + 19, VP_A3X,    /* (FMOnAcid: the 303's knobs, A3K_*; CUTX and ENVX in one) */
        VP_TD, VP_TD_LAST = VP_TD + NTRACK - 1,       /* (1.0: the remote's DENSITY a track: seq.c sq.tdens) */
        VP_STRETCH, VP_REALIGN,                       /* (1.0: TIME STRETCH, a track's; when the tracks realign) */
        VP_DJTYPE,                                    /* (1.0: the DJ filter's type, perform.c DJT_*) */
@@ -94,8 +94,6 @@ static struct {
     uint8_t perf;                    /* the white keys roll (PERF, and the sound pages opened from it) */
     uint8_t kplay;                   /* 0.8: the keys play the track's voice (KEYS, and the sound pages opened from it) */
     uint8_t koct, knote;             /* .. KEYS' octave (3: the keys from F3), the last note played */
-    uint8_t a3_layer, a3_last, a3_st, a3_ed, a3_trk;   /* (a3_st: the step keyboard's step; a3_ed: the one Accent and Slide turn) */       /* FMOnAcid: a 303 track's grid layer (0 NOTE, 1 b.ACC, 2 b.SLd); the note last
-                                      * deleted there (0: none yet, C2), as the T-8's */
     uint8_t kkey;                    /* .. 19b: the key that played it (its release lets a GATE voice go), 0xFF none */
     uint8_t ktrack;                  /* .. (after 1.4.3: the track it played on: a black key may pick another meanwhile) */
     uint32_t pf_held, pf_latch;      /* PERF's keys 8..16 held, latched (bit PF_*: pf.on is both) */
@@ -203,16 +201,6 @@ static void bar_copy(pattern_t *p, uint32_t t, uint32_t from, uint32_t to, int a
 static void step_toggle(pattern_t *p, uint32_t t, uint32_t s)
 {
     int on = !main_on(p, t, s);
-#if FMONACID
-    if (A3_ON(t)) {                                  /* (the T-8's bass: a deleted note is the next new step's (C2 at
-                                                      * first); a step born again has no accent, slide or tie) */
-        if (on)
-            p->step[t][s].note = note_keep(t, ui.a3_last ? ui.a3_last : (uint32_t)SEQ_DEFAULT_NOTE);
-        else if (!(p->lhi[t][s] & A3L_TIE))
-            ui.a3_last = (uint8_t)snote(p, t, s);
-        p->lhi[t][s] &= (uint8_t)~(A3L_ACC | A3L_SLD | A3L_TIE);
-    }
-#endif
     main_set(p, t, s, on);
     if (p == &pat[sq.active] && gen_live(p, t)) {
         gpat.step[t][s] = p->step[t][s];
@@ -411,44 +399,9 @@ static int morph_unset(void);
 static uint32_t mode_pages(void);
 static pattern_t *shown_pat(void);
 
-#if FMONACID
-/* FMOnAcid: the T-8's keyboard mode: KEYS with REC on, stopped, on a 303 track: a key writes its note into the step
- * shown (St. n) and goes to the next; OCT- held: a tie. Accent and Slide turn the step just written (or the one the
- * Step knob went to) */
-static int a3_stepkb(void)
-{
-    if (!(ui.mode == M_KEYS && sq.rec && !sq.running && A3_ON(ui.track)))
-        return 0;
-    if (ui.a3_trk != ui.track || ui.a3_st >= track_len(shown_pat(), ui.track)) {   /* (another track, or the track
-                                                      * made shorter: from St. 1) */
-        ui.a3_trk = ui.track;
-        ui.a3_st = ui.a3_ed = 0;
-    }
-    return 1;
-}
-/* dEVILish's pages on a 303 track: FM's and TRANSIENT's sections (their LXR knobs are not heard there).  The knob on
- * place k of half h (-1: none): the switch, OVDR FM TRCK / VDEC SLID ADEC SATK // SWP SPD MUFF CUTX / ENVX */
-static int32_t a3_dv_at(uint32_t s, uint32_t h, uint32_t k)
-{
-    static const int8_t L[4][4] = {{12, 0, 1, 2}, {3, 4, 5, 6}, {7, 8, 9, 10}, {11, -1, -1, -1}};
-    return s == S_FM ? L[h & 1u][k & 3u] : s == S_CLICK ? L[2u + (h & 1u)][k & 3u] : -1;
-}
-static int a3_dv_sect(uint32_t t, uint32_t s) { return t < 3u && A3_ON(t) && (s == S_FM || s == S_CLICK); }
-static uint32_t a3_target(void)
-{
-    if (ui.mode == M_KEYS)
-        return ui.a3_ed & 63u;
-    return ui.held_step >= 0 ? (uint32_t)ui.held_step : ui.step & 63u;
-}
-#else
-static int a3_stepkb(void) { return 0; }
-static int a3_dv_sect(uint32_t t, uint32_t s) { (void)t; (void)s; return 0; }
-#endif
 static int sect_half_used(uint32_t t, uint32_t s, uint32_t h)
 {
     uint32_t k;
-    if (a3_dv_sect(t, s))                            /* (FMOnAcid: dEVILish's two sections, two halves each) */
-        return 1;
     for (k = 0; k < 4u; k++) {
         uint32_t p = sect_par(t, s, h, k);
         if (p && p != PAR_NONE && par_unheard(t, p) < 2u)   /* (0.19: a model's own sound: not its unheard pages) */
@@ -469,9 +422,22 @@ static uint32_t sect_rank(uint32_t s)
     return i;
 }
 /* the sound pages in order: (section, half) that hold something for this track */
+#if FMONACID
+/* FMOnAcid: a 303 track's sound pages (EDIT): SOUND, dEVILish's three; then Elixir's shape, insert and sends */
+static const uint8_t A3_PAGES[7][2] = {{S_MODEL, 0}, {S_FM, 0}, {S_FM, 1}, {S_CLICK, 0}, {S_SHAPE, 0}, {S_INSERT, 0},
+                                       {S_SENDS, 0}};
+static int a3_knobs(uint16_t out[4]);                /* (acid303_ui.c) */
+#endif
+static uint32_t ui_lkc(uint32_t p);
 static uint32_t sound_pages(uint8_t list[NSPG][2])
 {
     uint32_t i, s, h, n = 0;
+#if FMONACID
+    if (A3_ON(ui.track)) {                           /* (FMOnAcid: the 303's seven) */
+        memcpy(list, A3_PAGES, sizeof A3_PAGES);
+        return 7;
+    }
+#endif
     for (i = 0; i < NSORD; i++)
         for (s = SECT_ORDER[i], h = 0; h < 2u; h++)
             if (sect_half_used(ui.track, s, h)) {
@@ -784,40 +750,11 @@ static void page_params(uint16_t out[4])
         return;
     }
 #if FMONACID
-    if (a3_stepkb()) {                               /* (the step keyboard: Octave, Step, the step's Accent, Slide) */
-        out[0] = VP_KOCT;
-        out[1] = VP_A3_ST;
-        out[2] = VP_A3_ACC;
-        out[3] = VP_A3_SLD;
+    if (a3_knobs(out))
         return;
-    }
-    if (ui.mode == M_HOME && A3_ON(ui.track)) {      /* a 303 track's grid, as the T-8's bass: a step held, its note,
-                                                      * accent and slide; else the layer the step keys edit on KNOB 4 */
-        if (ui.held_step >= 0 && !ui.a3_layer) {
-            out[0] = VP_A3_NOTE;
-            out[1] = VP_A3_ACC;
-            out[2] = VP_A3_SLD;
-            out[3] = VP_NONE;
-        } else {
-            out[0] = PAR_BPM;
-            out[1] = PAR_SHUFFLE;
-            out[2] = PAR_TRACK_LENGTH;
-            out[3] = VP_A3_LAYER;
-        }
-        return;
-    }
 #endif
     switch (ui.mode) {
     case M_SOUND:
-#if FMONACID
-        if (a3_dv_sect(ui.track, ui.sect)) {
-            for (k = 0; k < 4u; k++) {
-                int32_t d = a3_dv_at(ui.sect, ui.half, k);
-                out[k] = (uint16_t)(d < 0 ? VP_NONE : VP_DV + (uint32_t)d);
-            }
-            return;
-        }
-#endif
         for (k = 0; k < 4u; k++) {
             uint32_t q = sect_par(ui.track, ui.sect, ui.half, k);
             out[k] = (uint16_t)(q ? q : VP_NONE);
@@ -1412,9 +1349,20 @@ static uint32_t lock_idx_of(uint32_t d)
 /* 1.4: the LOCKS page: the shown step's locks in a list (lk_step: in code order), a row each, ADD after the last
  * (while the step has room). KNOB 1 (PAR_P1_DEST) the row, KNOB 2 (PAR_P2_DEST) its parameter (OFF: the lock gone;
  * on ADD: a new lock, from the kit's value), KNOB 3 (PAR_P1_VAL) its value */
-static uint32_t lk_code_idx(uint32_t c) { return c == RUSH_CODE ? LOCK_RUSH_IDX : lock_idx_of(autodest_to_par(c)); }
+static uint32_t lk_code_idx(uint32_t c)
+{
+#if FMONACID
+    if (c >= A3_LK && c < A3_LK + A3K_N)             /* (FMOnAcid: the 303's knobs, after RUSH) */
+        return LOCK_RUSH_IDX + 1u + c - A3_LK;
+#endif
+    return c == RUSH_CODE ? LOCK_RUSH_IDX : lock_idx_of(autodest_to_par(c));
+}
 static uint32_t lk_idx_code(uint32_t i)
 {
+#if FMONACID
+    if (i > LOCK_RUSH_IDX)
+        return A3_LK + i - LOCK_RUSH_IDX - 1u;
+#endif
     return i == LOCK_RUSH_IDX ? RUSH_CODE : i ? par_to_autodest(lock_target_par(i)) : NO_AUTOMATION;
 }
 static uint32_t lk_ui_rows(uint16_t *c, uint8_t *v, uint32_t *r)   /* the shown step's locks; *r: the row (0 .. n) */
@@ -1445,6 +1393,10 @@ static uint32_t lk_ui_max(uint32_t p)
         return 127;
     if (c[r] == RUSH_CODE)
         return RUSH_MAX;
+#if FMONACID
+    if (c[r] >= A3_LK && c[r] < A3_LK + A3K_N)
+        return A3K_MAX[c[r] - A3_LK];
+#endif
     q = autodest_to_par(c[r]);
     return q && vp_max(q) < 127u ? vp_max(q) : 127u;
 }
@@ -1472,13 +1424,18 @@ static void lk_ui_set(uint32_t p, uint32_t x)
         if (!x || (i == n && d != NO_AUTOMATION))
             break;
         x = x > cur ? x + 1u : x - 1u;
-        if (x > LOCK_RUSH_IDX)
+        if (x > vp_max(PAR_P2_DEST))
             return;
     }
     if (r < n) {
         val = v[r];
         lk_del(pt, t, k, c[r]);
     } else {
+#if FMONACID
+        if (d >= A3_LK)
+            val = a3_kn[t < 3u ? t : 0u][d - A3_LK];
+        else
+#endif
         val = d == RUSH_CODE ? RUSH_MAX / 2u : par[autodest_to_par(d)];
     }
     if (x && !lk_put(pt, t, k, d, val > 127u ? 127u : val)) {
@@ -1588,28 +1545,9 @@ static uint32_t vp_get(uint32_t p)
     case PAR_MORPH: return par[PAR_MORPH];           /* (0.13: the knob; morph_amt has the LFOs' push) */
     case VP_TRACK_VOL: return par[PAR_VOL1 + track_voice(ui.track)];
 #if FMONACID
-    case VP_A3_NOTE: case VP_A3_ACC: case VP_A3_SLD: {   /* (the step held on a 303 track's grid) */
-        uint32_t hs = a3_target(), f = pt->lhi[ui.track][hs];
-        if (p == VP_A3_ACC)
-            return f & A3L_ACC ? 1u : 0u;
-        if (p == VP_A3_SLD)
-            return f & A3L_SLD ? 1u : 0u;
-        if (!main_on(pt, ui.track, hs))
-            return 0;
-        if (f & A3L_TIE)
-            return A3_NOTE_N + 1u;
-        return (uint32_t)clamp32((int32_t)snote(pt, ui.track, hs) - (int32_t)A3_NOTE_LO + 1, 1, (int32_t)A3_NOTE_N);
-    }
-    case VP_A3_LAYER: return ui.a3_layer;
-    case VP_A3_ST: return ui.a3_st;
-    case VP_DV ... VP_DV_LAST: {
-        uint32_t i = p - VP_DV, x = par[A3_DV_PAR(i, ui.track)], on = par[A3_DV_PAR(12u, ui.track)];
-        if (i == 12u)
-            return x == A3_DV_ON;
-        if (on != A3_DV_ON && on != A3_DV_SET)       /* (never set: the TB-303's values shown) */
-            return A3_NEUTRAL[i];
-        return x > vp_max(p) ? vp_max(p) : x;
-    }
+    case VP_A3K ... VP_A3K_LAST: return ui.track < 3u ? a3_kn[ui.track][p - VP_A3K] : 0u;
+    case VP_A3X:
+        return ui.track < 3u ? a3_kn[ui.track][A3K_DV + 10] | (uint32_t)a3_kn[ui.track][A3K_DV + 11] << 1 : 0u;
 #endif
     case VP_FX_SUB:
         return fx.type == FX_DRIVE ? par[PAR_FX_DIST_TYPE] : fx.type == FX_RING ? par[PAR_FX_WAVE]
@@ -1820,7 +1758,7 @@ static uint32_t vp_max(uint32_t p)
     case PAR_STEP_PROB: return 100;
     case PAR_STEP_FLAM: return 5;
     case PAR_STEP_SHIFT: return 14;
-    case PAR_P2_DEST: return LOCK_RUSH_IDX;          /* (39: RUSH last) */
+    case PAR_P2_DEST: return LOCK_RUSH_IDX + (A3_ON(ui.track) ? 20u : 0u);   /* (39: RUSH last; FMOnAcid: the 303's) */
     case PAR_ROLL: return 13;
     case PAR_MORPH: return 255;
     case PAR_BPM: return 255;
@@ -1829,11 +1767,8 @@ static uint32_t vp_max(uint32_t p)
     case PAR_PATTERN_MODE: return 1;
     case VP_TRACK_VOL: return 127;
 #if FMONACID
-    case VP_A3_NOTE: return A3_NOTE_N + 1u;           /* OFF, C0 .. C7, TIE */
-    case VP_A3_ACC: case VP_A3_SLD: return 1;
-    case VP_A3_LAYER: return 2;
-    case VP_A3_ST: return track_len(shown_pat(), ui.track) - 1u;
-    case VP_DV ... VP_DV_LAST: return p - VP_DV == 12u || p - VP_DV >= 10u ? 1u : p - VP_DV >= 7u ? 2u : 127u;
+    case VP_A3K ... VP_A3K_LAST: return A3K_MAX[p - VP_A3K];
+    case VP_A3X: return 3;
 #endif
     case VP_FX_SUB:
         return fx.type == FX_DRIVE ? 2u : fx.type == FX_RING || fx.type == FX_COMP ? 5u : 0u;
@@ -2029,39 +1964,6 @@ static void vp_set(uint32_t p, uint32_t v)
     case PAR_SHUFFLE: par[PAR_SHUFFLE] = (uint8_t)v; pat[sq.active].shuffle = (uint8_t)v; return;
     case VP_TRACK_VOL: par_set(PAR_VOL1 + track_voice(ui.track), v); return;
 #if FMONACID
-    case VP_A3_NOTE: case VP_A3_ACC: case VP_A3_SLD: {
-        uint32_t t = ui.track, hs = a3_target();
-        uint8_t *f = &pt->lhi[t][hs];
-        if (p != VP_A3_NOTE && !main_on(pt, t, hs)) {   /* (an empty step has no accent or slide to set; a hold
-                                                      * all the same, not a tap) */
-            ui.tap_pend = 0;
-            return;
-        }
-        if (p == VP_A3_ACC) {
-            *f = (uint8_t)(v ? *f | A3L_ACC : *f & ~A3L_ACC);
-        } else if (p == VP_A3_SLD) {
-            *f = (uint8_t)(v ? *f | A3L_SLD : *f & ~A3L_SLD);
-        } else if (!v) {                             /* n.oFF (the knob passed every note on its way down: the
-                                                      * note a new step takes is the one a step key deleted) */
-            *f &= (uint8_t)~A3L_TIE;
-            main_set(pt, t, hs, 0);
-        } else if (v > A3_NOTE_N) {                  /* n.tie: the note before sustains into this step */
-            *f |= A3L_TIE;
-            main_set(pt, t, hs, 1);
-        } else {
-            *f &= (uint8_t)~A3L_TIE;
-            pt->step[t][hs].note = note_keep(t, A3_NOTE_LO + v - 1u);
-            main_set(pt, t, hs, 1);
-        }
-        live_step_sync(pt, t, hs);
-        if (pt == &pat[sq.active] && gen_live(pt, t))   /* (a generator's track: its live copy on or off too) */
-            main_set(&gpat, t, hs, main_on(pt, t, hs));
-        ui.tap_pend = 0;                             /* (a hold, not a tap: the step stays as set when let go) */
-        ui.lock_turned = 1;
-        ui.force = 1;
-        return;
-    }
-    case VP_A3_LAYER: ui.a3_layer = (uint8_t)v; ui.force = 1; return;
     case PAR_MODEL1:                                 /* (Drum 1 turned to RUMBLE: its knobs at LXRACK's middle, WASH) */
         if (v == MD_NOISE && par[PAR_MODEL1] != MD_NOISE) {
             uint32_t k;
@@ -2071,18 +1973,18 @@ static void vp_set(uint32_t p, uint32_t v)
         }
         par_set(p, v);
         return;
-    case VP_DV ... VP_DV_LAST: {                     /* (the first touch sets the twelve to the TB-303's) */
-        uint32_t i = p - VP_DV, t = ui.track, k, on = par[A3_DV_PAR(12u, t)];
-        if (on != A3_DV_ON && on != A3_DV_SET) {
-            for (k = 0; k < 12u; k++)
-                par_set(A3_DV_PAR(k, t), A3_NEUTRAL[k]);
-            par_set(A3_DV_PAR(12u, t), A3_DV_SET);
-        }
-        par_set(A3_DV_PAR(i, t), i == 12u ? (v ? A3_DV_ON : A3_DV_SET) : v);
+    case VP_A3K ... VP_A3K_LAST:
+        if (ui.track < 3u)
+            a3_kn[ui.track][p - VP_A3K] = (uint8_t)v;
         ui.force = 1;
         return;
-    }
-    case VP_A3_ST: ui.a3_st = ui.a3_ed = (uint8_t)v; ui.bar = (uint8_t)(v / 16u); ui.force = 1; return;
+    case VP_A3X:
+        if (ui.track < 3u) {
+            a3_kn[ui.track][A3K_DV + 10] = (uint8_t)(v & 1u);
+            a3_kn[ui.track][A3K_DV + 11] = (uint8_t)(v >> 1 & 1u);
+        }
+        ui.force = 1;
+        return;
 #endif
     case VP_FX_SUB:
         if (fx.type >= FX_DRIVE && fx.type <= FX_COMP)
@@ -2488,9 +2390,6 @@ static uint32_t ca_par_at(uint32_t tr, uint32_t s, uint32_t h, uint32_t k, uint3
 {
     const uint16_t *a = LXR_PAGES[track_page(tr)][s], *b;
     uint32_t j = lxr_knob(s, h, k), i, t, n = 0;
-    if (u < 3u && A3_ON(u) && (s == S_OSC || s == S_AEG || s == S_FM || s == S_CLICK || s == S_FILTER))
-        return 0;                                    /* (FMOnAcid: a 303 track has none of the LXR's voice: Control All
-                                                      * leaves those knobs, where dEVILish is kept, as they are) */
     if (s >= S_SHAPE || s == S_LFO || (s == S_FILTER && h))   /* (Elixir's: blocks of six, the voice's own; the LFOs) */
         return sect_par(u, s, h, k);
     if (!(t = ca_name(a[j])))
@@ -2505,7 +2404,7 @@ static uint32_t ca_par_at(uint32_t tr, uint32_t s, uint32_t h, uint32_t k, uint3
     return 0;
 }
 /* 1.0 Phase 17: a track left out of Control All (kset.caout; the hats' voice only when CH and OH both are) */
-static int ca_isout(uint32_t u) { return u < 5u ? (kset.caout >> u) & 1u : (kset.caout & 0x60u) == 0x60u; }
+static int ca_isout(uint32_t u) { return A3_ON(u) || (u < 5u ? (kset.caout >> u) & 1u : (kset.caout & 0x60u) == 0x60u);   /* (FMOnAcid: a 303 track is never in it) */ }
 static int ca_keys(void) { return ca_rm || (ui.copy && ui.ca && !ui.ca_len); }   /* (a track key: out / in) */
 /* 1.0 (10c): the MODEL knob's order: the LXR's, Rings', Plaits', MICRO's, then Elixir's own (CLOUD, in P GRAIN's
  * number; RAIN, in P PARTCL's; NOISE, in P NOISE's; ENSEMBLE). The ones a voice hasn't (model_ok: Rings', Plaits' and CLOUD on SN-HH, the
@@ -2595,7 +2494,7 @@ static void ca_move(uint32_t tr, uint32_t s, uint32_t h, uint32_t k, int32_t ste
     uint32_t u, i, nd = 0;
     if (!ui.ca) {
         for (i = 0; i < KIT_LEN; i++) {
-            ca_snap[i] = par[kit_par(i)];
+            ca_snap[i] = *kpar(kit_par(i));
             ca_msnap[i] = morph_par[i];
         }
         ui.ca = 1;
@@ -2669,7 +2568,7 @@ static void ca_out_key(uint32_t t)
     if (ui.ca && !ui.ca_len && !was && ca_isout(t)) {
         for (i = 0; i < KIT_LEN; i++)
             if (par_voice(kit_par(i)) == v) {
-                par[kit_par(i)] = ca_snap[i];
+                *kpar(kit_par(i)) = ca_snap[i];
                 morph_par[i] = ca_msnap[i];
             }
         snd_post_all();
@@ -2691,7 +2590,7 @@ static void control_all_undo(void)
         return;
     }
     for (i = 0; i < KIT_LEN; i++) {
-        par[kit_par(i)] = ca_snap[i];
+        *kpar(kit_par(i)) = ca_snap[i];
         morph_par[i] = ca_msnap[i];
     }
     snd_post_all();
@@ -2800,7 +2699,7 @@ static void knob_turn(uint32_t k, int32_t n)
     ui.hot = (uint8_t)(k + 1u);
     ui.hot_ms = fm1_ms;
     if ((ui.copy || ca_rm) && ui.mode == M_SOUND && ui.held_step < 0 && !ui.sb_open && !ui.kb_open &&
-        !ca_isout(ui.track) && !a3_dv_sect(ui.track, ui.sect)) {   /* (dEVILish's pages: this track's alone) */
+        !ca_isout(ui.track)) {
         control_all(k, step);                        /* 0.11: OCT+ held: every voice (Phase 17: or by MIDI) */
         return;
     }
@@ -2826,6 +2725,22 @@ static void knob_turn(uint32_t k, int32_t n)
         ui.lock_turned = 1;
         return;
     }
+#if FMONACID
+    if (ui.held_step >= 0 && p >= VP_A3K && p <= VP_A3K_LAST && ui.mode != M_STEP) {   /* (FMOnAcid: the 303's knobs) */
+        pattern_t *pt = shown_pat();
+        uint32_t hs = (uint32_t)ui.held_step;
+        int32_t g = lk_get(pt, ui.track, hs, ui_lkc(p));
+        v = clamp32((g >= 0 ? g : (int32_t)vp_get(p)) + step, (int32_t)mn, (int32_t)mx);
+        if (lk_put(pt, ui.track, hs, ui_lkc(p), (uint32_t)v))
+            return;                                  /* (full: lk_msg says so) */
+        main_set(pt, ui.track, hs, 1);
+        live_step_sync(pt, ui.track, hs);
+        ui.lock_turned = 1;
+        ui.tap_pend = 0;
+        ui.force = 1;
+        return;
+    }
+#endif
     /* a step key held: that step's lock of the parameter (sequencer automation; 1.4: its own, up to LK_STEP a step) */
     if (ui.held_step >= 0 && par_lockable(p) && ui.mode != M_STEP) {
         pattern_t *pt = shown_pat();
@@ -3104,6 +3019,10 @@ static void io_ok(void)
 {
     uint32_t s = ui.io_slot;
     char b[32];
+    if (ui.io_type == IO_SOUND && A3_ON(ui.track)) {   /* (FMOnAcid) */
+        ui_message("NO SOUND LIST FOR THE 303");
+        return;
+    }
     if (ui.mode == M_SAVE) {
         if ((ui.io_type == IO_KIT || ui.io_type == IO_MORPH || ui.io_type == IO_SOUND || ui.io_type == IO_PROJECT) &&
             !ui.io_naming) {
@@ -3259,7 +3178,7 @@ static void par_lk_cleared(uint32_t p)              /* "D1 CUTOFF LOCKS CLEARED"
 {
     char b[32];
     uint32_t i;
-    lk_name(b, 18, par_to_autodest(p));
+    lk_name(b, 18, ui_lkc(p));
     for (i = 0; b[i]; i++)
         if (b[i] >= 'a' && b[i] <= 'z')
             b[i] = (char)(b[i] - 32);
@@ -3283,7 +3202,7 @@ static void knob_clear(uint32_t p)
 {
     ui.shift_used = 1;
     ui.force = 1;
-    if (!par_lockable(p)) {
+    if (!ui_lkc(p)) {
         ui_message("THAT KNOB HAS NO LOCKS");
         return;
     }
@@ -3302,7 +3221,7 @@ static void knob_clear(uint32_t p)
             for (k = 0; k < 4u; k++)
                 gpat.main[t][k] |= ui.er_gmain[k];
     }
-    seq_clear_par_locks(ui.track, &pat[sq.active], par_to_autodest(p));
+    seq_clear_par_locks(ui.track, &pat[sq.active], ui_lkc(p));
     par_lk_cleared(p);
 }
 static int io_mode(void) { return (ui.mode == M_SAVE || ui.mode == M_LOAD) && !ui.io_naming; }
@@ -3357,6 +3276,13 @@ static void io_delete(void)
 static void sound_init(uint32_t v, int saved)        /* (1.0: saved: as the kit loaded has it, RELOAD's one voice) */
 {
     uint8_t k[KIT_LEN], s[SOUND_MAX];
+#if FMONACID
+    if (A3_ON(v)) {                                  /* (FMOnAcid: the 303's own, not the kit's) */
+        if (!saved)
+            a3_knobs_init(v, k);
+        return;
+    }
+#endif
     if (!saved)
         kit_init_values(k);
     else if (pat_voices(&pat[sq.active]) == PV_LOCKED)
@@ -3386,7 +3312,7 @@ static void clear_do(void)
             ui_message("TURN A KNOB: ITS LOCKS GO");
             return;
         }
-        seq_clear_par_locks(ui.track, pt, par_to_autodest(ui.clear_par - 1u));
+        seq_clear_par_locks(ui.track, pt, ui_lkc(ui.clear_par - 1u));
         par_lk_cleared(ui.clear_par - 1u);
         break;
     case CL_STEP_LK:
@@ -3515,7 +3441,11 @@ static void ui_reload(void)
         seq_pattern_activate();
     ui_message("RELOADED");
 }
-static int shift_menu(void) { return ui.shift && ui.mode != M_PERF && ui.mode != M_PATTERN && !keys_live(); }   /* (1.0:
+static int shift_menu(void)
+{
+    return ui.shift && ui.mode != M_PERF && ui.mode != M_PATTERN && !keys_live() &&
+           !(ui.mode == M_HOME && A3_ON(ui.track));   /* (FMOnAcid: none on a 303's line) */
+}   /* (1.0:
                                                       * the pattern page: SHIFT + a pattern deletes it) */
 /* PERF's keys: 1..7 roll their track, 8..16 the effects (perform.c PF_*); SHIFT + a key latches it (again: lets
  * go), a key on what is latched lets go of it. 0.6: on the PERFORM 2 pages, the second bank (1..7: DRILL); a key
@@ -3596,34 +3526,6 @@ static void key_play(uint32_t k, int32_t w)
     int32_t n = w >= 0 && keys_fold() ? key_scale_note((uint32_t)w) : 53 + (int32_t)k + 12 * ((int32_t)ui.koct - 3);
     if (ui.shift)
         ui.shift_used = 1;
-#if FMONACID
-    if (a3_stepkb()) {                               /* the T-8's keyboard mode: the note into the step, then the next
-                                                      * step; OCT- held: a tie (no note sounds) */
-        pattern_t *sp = shown_pat();
-        uint32_t t = ui.track, L = track_len(sp, t), s = ui.a3_st < L ? ui.a3_st : 0u;
-        n = clamp32(n, (int32_t)A3_NOTE_LO, (int32_t)(A3_NOTE_LO + A3_NOTE_N - 1u));
-        sp->lhi[t][s] &= (uint8_t)~(A3L_ACC | A3L_SLD | A3L_TIE);
-        if (ui.shift)
-            sp->lhi[t][s] |= A3L_TIE;
-        else
-            sp->step[t][s].note = note_keep(t, (uint32_t)n);
-        main_set(sp, t, s, 1);
-        live_step_sync(sp, t, s);
-        if (sp == &pat[sq.active] && gen_live(sp, t))
-            main_set(&gpat, t, s, 1);
-        ui.a3_ed = (uint8_t)s;
-        ui.a3_st = (uint8_t)((s + 1u) % L);
-        ui.bar = (uint8_t)(ui.a3_st / 16u);
-        ui.force = 1;
-        if (ui.shift)
-            return;
-        ui.knote = (uint8_t)n;
-        ui.kkey = (uint8_t)k;
-        ui.ktrack = ui.track;
-        key_note_post(ui.track, ui.knote, key_vel, KF_HOLD);   /* (heard, not recorded a second time) */
-        return;
-    }
-#endif
     ui.knote = (uint8_t)clamp32(n, 0, 127);
     ui.kkey = (uint8_t)k;
     ui.ktrack = ui.track;
@@ -3631,12 +3533,23 @@ static void key_play(uint32_t k, int32_t w)
     ui.force = 1;
 }
 
+#include "acid303_ui.c"
 #define TAP_MS 300u                                  /* a step key let go sooner: a tap (later: a hold) */
 static uint32_t tap_where(void) { return ui.mode | (uint32_t)ui.page << 8 | ui.track << 16 | ui_pattern() << 24; }
 static void white_down(uint32_t w)
 {
     uint32_t s = ui.bar * 16u + w;
     pattern_t *pt = shown_pat();
+#if FMONACID
+    if (a3_white_down(w)) {
+        if (!a3_wr() && !ui.shift) {                 /* (marked: held all the same, its note and locks) */
+            ui.held_step = (int8_t)s;
+            ui.hold_keys |= (uint16_t)(1u << w);
+            ui.tap_s[w] = (uint8_t)s;
+        }
+        return;
+    }
+#endif
     if (keys_live()) {
         key_play(WHITE_KEY[w], (int32_t)w);
         return;
@@ -3687,7 +3600,7 @@ static void white_down(uint32_t w)
         case 8: io_open(M_LOAD, IO_MORPH); return;
         case 9:                                       /* 1.0: RESET SOUND: the track's voice as the kit has it */
             sound_init(track_voice(ui.track), 1);
-            ui_message("SOUND RESET (AS SAVED)");
+            ui_message(A3_ON(track_voice(ui.track)) ? "A 303: CLEAR SOUND (OCT- OCT+)" : "SOUND RESET (AS SAVED)");
             return;
         case 10: perf_reset(); return;                /* (SHIFT HOME's) */
         case 11: solo_key(ui.track); return;                  /* (SHIFT GLO's) */
@@ -3794,14 +3707,9 @@ static void white_up(uint32_t w)
         ui.tap_pend &= (uint16_t)~(1u << w);
         if (fm1_ms - ui.tap_ms[w] < TAP_MS && ui.tap_sig[w] == tap_where() && !ui_asking()) {
 #if FMONACID
-            if (ui.mode == M_HOME && A3_ON(ui.track) && ui.a3_layer) {   /* (the T-8's b.ACC, b.SLd: the step keys
-                                                      * put and take the accents, the slides) */
-                pattern_t *lp = shown_pat();
-                if (main_on(lp, ui.track, ui.tap_s[w])) {   /* (an empty step: nothing to accent or slide) */
-                    lp->lhi[ui.track][ui.tap_s[w]] ^= (uint8_t)(ui.a3_layer == 1u ? A3L_ACC : A3L_SLD);
-                    live_step_sync(lp, ui.track, ui.tap_s[w]);
-                }
-            } else
+            if (a3_steps())
+                a3_tap(ui.tap_s[w]);
+            else
 #endif
             step_toggle(shown_pat(), ui.track, ui.tap_s[w]);
             ui.force = 1;
@@ -3819,6 +3727,10 @@ static void black_down(uint32_t k)
 {
     pattern_t *pt = shown_pat();
     uint32_t kt = k < NTRACK ? TRK_AT[k] : k;        /* (FMOnAcid: the track at that key) */
+#if FMONACID
+    if (a3_black_down(k))
+        return;
+#endif
     if (keys_fold()) {                               /* (after 1.4.3) in the scale: 1-7 the track, played (SHIFT: accent) */
         if (k < NTRACK) {
             track_select(kt);
@@ -4068,6 +3980,10 @@ static void button_down(uint32_t b)
         if (b != B_PLAY && b != B_REC)               /* (the transport still works; the rest waits) */
             return;
     }
+#if FMONACID
+    if (a3_button_down(b))
+        return;
+#endif
     switch (b) {
     case B_OCTDN:
         if ((ui.copy || ca_rm) && ui.ca) {           /* 0.11: Control All's undo, not SHIFT (Phase 17: by MIDI too) */
@@ -4264,9 +4180,6 @@ static void button_down(uint32_t b)
             return;
         }
         sq.rec ^= 1u;
-#if FMONACID
-        ui.a3_st = ui.a3_ed = 0;                     /* (the step keyboard starts at St. 1, as the T-8's) */
-#endif
         ui.force = 1;
         return;
     case B_HOME:
@@ -4386,6 +4299,9 @@ static void button_down(uint32_t b)
 #define GLO_HOLD_MS 400u
 static void button_up(uint32_t b)
 {
+#if FMONACID
+    a3_button_up(b);
+#endif
     if (b == B_GLO) {                                /* 1.5: GLO held from another page: back there, on its page */
         if (ui.glo_back && (ui.mode == M_MIXER || ui.mode == M_CONFIG) && fm1_ms - ui.glo_ms >= GLO_HOLD_MS) {
             mode_set(ui.glo_back - 1u);
@@ -4465,6 +4381,9 @@ static void ui_input(void)
         ui.ca = ui.ca_ask = 0;
         ui.force = 1;
     }
+#if FMONACID
+    a3_service();
+#endif
     for (b = 0; b < NB; b++) {
         if (pressed & (1u << panel.btn[b]))
             button_down(b);
@@ -4487,7 +4406,11 @@ static void ui_input(void)
             key_note_post(ui.ktrack, ui.knote, 0, KF_REL);
         ui.kkey = 0xFF;
     }
-    if ((n = panel_enc(EN_ALGO)) != 0 && !ui_asking()) {
+    if ((n = panel_enc(EN_ALGO)) != 0 && !ui_asking()
+#if FMONACID
+        && !a3_algo(n)
+#endif
+        ) {
         int32_t t = clamp32((int32_t)TRK_POS[ui.track < NTRACK ? ui.track : 0u] + n, 0, NTRACK - 1);
         track_select(TRK_AT[t]);                     /* (FMOnAcid: by its place) */
     }
@@ -4546,7 +4469,11 @@ static void ui_input(void)
         ui.msg_long = 1;
         pj.auto_err = 0;
     }
-    if ((n = panel_enc(EN_PRESET)) != 0 && !ui_asking()) {
+    if ((n = panel_enc(EN_PRESET)) != 0 && !ui_asking()
+#if FMONACID
+        && !a3_preset(n)
+#endif
+        ) {
         if (ui.mode == M_SAVE || ui.mode == M_LOAD) {
             ui.io_slot = (uint8_t)clamp32((int32_t)ui.io_slot + n, 0, (int32_t)vp_max(VP_IO_SLOT));
         } else if ((ui.mode == M_SOUND || ui.mode == M_KEYS) && !ui.kb_open) {
@@ -4644,7 +4571,21 @@ static void ui_leds(void)
             led_put(n % 12u == 0u ? nm : nd, 14u + k, 1);
         }
     }
-    for (k = 0; k < 16u && !keys_live(); k++) {       /* the white keys */
+#if FMONACID
+    if (a3_wr()) {                                   /* (FMOnAcid: WRITE: a keyboard) */
+        for (k = 0; k < 27u; k++) {
+            led_put(nl, 14u + k, (ui.keys >> k) & 1u);
+            led_put((k + 5u) % 12u == 0u ? nm : nd, 14u + k, 1);
+        }
+    } else if (a3u.seq && a3_line()) {               /* (.. SEQ held: the six tools) */
+        for (k = 0; k < 6u; k++)
+            led_put(nl, 14u + BLACK_KEY[k], 1);
+    }
+#define A3_LEDS (a3_wr() || (a3u.seq && a3_line()))
+#else
+#define A3_LEDS 0
+#endif
+    for (k = 0; k < 16u && !keys_live() && !A3_LEDS; k++) {       /* the white keys */
         uint32_t id = 14u + WHITE_KEY[k], s = ui.bar * 16u + k;
         if (shift_menu()) {
             led_put(k >= 7u && k < 13u ? nl : k < NTRACK ? nd : nm, id, k < 13u);   /* (the menu's keys lit) */
@@ -4693,6 +4634,10 @@ static void ui_leds(void)
             break;
         default: {
             int on = main_on(view_pat(ui.track), ui.track, s), at = sq.running && s == play_step;
+#if FMONACID
+            if (a3u.mod && a3_steps())               /* (FMOnAcid: ENV, SEL held: the accents, the slides) */
+                on = on && (view_pat(ui.track)->lhi[ui.track][s] & (a3u.mod == 1u ? A3L_ACC : A3L_SLD));
+#endif
             if (ui.mode == M_STEP && s == ui.step) {
                 led_put(nb, id, 1);
                 break;
@@ -4704,7 +4649,7 @@ static void ui_leds(void)
         }
         }
     }
-    for (k = 0; k < NTRACK && !keys_live(); k++) {   /* the voice keys */
+    for (k = 0; k < NTRACK && !keys_live() && !A3_LEDS; k++) {   /* the voice keys */
         uint32_t id = 14u + BLACK_KEY[TRK_POS[k]];
         int muted = ((perf_dens() ? pfs.dex : seq_mutes()) >> k) & 1u, flash = fm1_ms - ui.flash_ms[k] < 70u;
         if (perf_spells()) {                         /* (32: SPELLS: lit, the targets) */
@@ -4748,7 +4693,7 @@ static void ui_leds(void)
         led_put(nb, id, ui.copy_src == k + 1u && ui.mode != M_PATTERN);
         led_put(nd, id, !muted);
     }
-    for (k = 0; k < 4u && !keys_live(); k++) {        /* the bar keys */
+    for (k = 0; k < 4u && !keys_live() && !A3_LEDS; k++) {        /* the bar keys */
         uint32_t id = 14u + BLACK_KEY[NTRACK + k];
         if (ui_banks()) {
             led_put(nl, id, ui.bank == k);
@@ -4775,6 +4720,12 @@ static void ui_leds(void)
     if (mode_btn < NB)
         led_put(nl, panel.btn[mode_btn], 1);
     led_put(nl, panel.btn[B_REC], sq.rec);
+#if FMONACID
+    led_put(nl, panel.btn[B_REC], a3_wr());
+    led_put(nl, panel.btn[B_ENV], a3u.mod == 1u);
+    led_put(nl, panel.btn[B_SCL], a3u.mod == 2u);
+    led_put(nl, panel.btn[B_LFO], A3_ON(ui.track) && a3_kn[ui.track][A3K_WAVE]);
+#endif
     led_put(nb, panel.btn[B_REC], sq.erase);
     led_put(nl, panel.btn[B_OCTDN], ui.shift);
     led_put(nl, panel.btn[B_OCTUP], ui.copy);

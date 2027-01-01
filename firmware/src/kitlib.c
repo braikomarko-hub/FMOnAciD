@@ -425,7 +425,7 @@ static uint32_t voice_get_par(uint32_t v, uint8_t *out)
     uint32_t i, n = 0;
     for (i = 0; i < KIT_LEN && n < SOUND_MAX; i++)
         if (par_voice(kit_par(i)) == v)
-            out[n++] = par[kit_par(i)];
+            out[n++] = *kpar(kit_par(i));
     return n;
 }
 /* a value of voice `from` as voice `to` has it (the references to its own voice moved along) */
@@ -461,7 +461,7 @@ static void voice_put_par(uint32_t to, const uint8_t *vals, uint32_t n, uint32_t
             x <= MOD_TARGET_VOICE[from][1])
             x = x - MOD_TARGET_VOICE[from][0] + MOD_TARGET_VOICE[to][0];
         m = p < NUM_PARAMS ? par_max(p) : par_max_k(p);
-        par[p] = (uint8_t)(x > m ? m : x);
+        *kpar(p) = (uint8_t)(x > m ? m : x);
     }
     snd_post_all();
 }
@@ -486,7 +486,7 @@ static int libkit_save(uint32_t n, const char *name, int morph)
     uint32_t i;
     for (i = 0; i < KIT_LEN; i++) {
         uint32_t p = kit_par(i);
-        k[i] = morph && morph_amt && !morph_excluded(p) ? (uint8_t)morph_mix(p, par[p], morph_par[i], morph_amt) : par[p];
+        k[i] = morph && morph_amt && !morph_excluded(p) ? (uint8_t)morph_mix(p, *kpar(p), morph_par[i], morph_amt) : *kpar(p);
     }
     return kl_write(KLK_KIT, n, name, k, KIT_LEN);
 }
@@ -514,7 +514,7 @@ static int libkit_load(uint32_t n, int morph)
         if (morph)
             morph_par[i] = k[i];
         else
-            par[kit_par(i)] = k[i];
+            *kpar(kit_par(i)) = k[i];
     }
     if (morph)
         morph_src = (uint16_t)(MS_LIB + n);

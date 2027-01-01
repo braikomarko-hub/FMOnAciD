@@ -18,7 +18,13 @@
 #define PROJ_USER 4u                                /* projects 0..3 */
 #define PROJ_AUTO 4u                                /* the session */
 #define PROJ_NLOG 5u
+#include "fmonacid.h"
+#if FMONACID
+#define PROJ_MAGIC 0x33414D46u                      /* "FMA3": FMOnAcid's own from 0.3 (Elixir's and FMOnAcid 0.1, 0.2's:
+                                                      * FX_APPS below) */
+#else
 #define PROJ_MAGIC 0x4A52504Bu                      /* "KPRJ" (Kettle's, kept: its projects load) */
+#endif
 #define PROJ_VERSION 14u                            /* (1 .. 13 still load: proj_read_payload) */
 #define PROJ_PAYLOAD (PROJ_SLOT - 256u)
 
@@ -114,6 +120,7 @@ static void pr_bytes(void *p, uint32_t n)
         *b++ = (uint8_t)pr_byte();
 }
 
+#include "acid303_proj.c"
 static void sp_defaults(void);                      /* (32: SPELLS, spells.c: KSP2) */
 static void sp_write(void);
 static void sp_read(void);
@@ -215,7 +222,8 @@ static void proj_write_payload(void)
                 kit_stash(PV_SLOT(sq.active));
             kit_get_row(KIT_SHARED, k);
             for (i = 0; i < KIT_LEN; i++)
-                e[kit_par(i)] = k[i];
+                if (!a3_keep(kit_par(i)))            /* (FMOnAcid: a 303 track's mix is its own) */
+                    e[kit_par(i)] = k[i];
         }
         pw_bytes(e, NPAR);
         pw_u16(KIT_LEN);
@@ -419,6 +427,9 @@ static void proj_write_payload(void)
     pw_byte(NTRACK);
     for (i = 0; i < NTRACK; i++)
         pw_u16(sq.tstr[i]);
+#if FMONACID
+    a3_write(init);                                     /* (FMOnAcid: the 303s) */
+#endif
 }
 
 /* a lock as versions 1 .. 12 kept it (two a step: the code's byte, its high bits in lhi, the value) into the pool. A
@@ -521,6 +532,9 @@ static int proj_read_payload(uint32_t ver)
     pr_bytes(tag, 4);
     if (memcmp(tag, ver < 2u ? "KPR1" : ver < 3u ? "KPR2" : ver < 4u ? "KPR3" : ver < 5u ? "KPR4" : "KPR5", 4))
         return -32;
+#if FMONACID
+    a3_defaults();                                  /* (every track the LXR's until K303) */
+#endif
     kit_init_par();                                 /* (Elixir's parameters a version-1 project lacks) */
     n = ver < 2u ? NUM_PARAMS : pr_u16();
     pr_bytes(par, n < NPAR ? n : NPAR);
@@ -846,6 +860,13 @@ static int proj_read_payload(uint32_t ver)
             }
         }
     }
+#if FMONACID
+    if (!pr.err && pr.pos + 4u <= pr.end) {
+        pr_bytes(tag, 4);
+        if (!memcmp(tag, "K303", 4))
+            a3_read();
+    }
+#endif
     return pr.err;
 }
 
@@ -1028,6 +1049,9 @@ static void proj_new(void)
     }
     memcpy(morph_par, k, KIT_LEN);
     mk_none();
+#if FMONACID
+    a3_defaults();
+#endif
     memset(par, 0, NPAR);
     engine_globals_default();
     kit_load_ram(0);                                /* (the edit buffer: kit 1, Init) */
@@ -1078,6 +1102,11 @@ static uint32_t session_sig(void)                   /* FNV-1a over what a projec
     SIG(pat_mk, sizeof pat_mk);
     SIG(gls, sizeof gls);
     SIG(&scl_last, sizeof scl_last);
+#if FMONACID
+    SIG(a3_on, sizeof a3_on);
+    SIG(a3_kn, sizeof a3_kn);
+    SIG(a3_oth, sizeof a3_oth);
+#endif
 #undef SIG
     return s;
 }
@@ -1208,6 +1237,11 @@ typedef struct {
 } fx_app_t;
 static const fx_app_t FX_APPS[] = {
     {"WYRD", "back it up first: Wyrd's library page", 0x44525957u, 0x54535957u, 0x5957u},   /* "WYRD", "WYST", "WY" */
+#if FMONACID
+    /* (FMOnAcid: Elixir's projects, and FMOnAcid 0.1 and 0.2's, which used its mark. Its kit library and settings are
+     * the same as ours: shared, kept: no mark of theirs here) */
+    {"ELIXIR", "back it up first: M-Flasher", 0x4A52504Bu, 0xFFFFFFFEu, 0xFFFFu},
+#endif
     /* Grimoire: one line here once it has marks of its own (its G0.6); until then it writes Elixir's */
 };
 #define FX_NAPP (sizeof FX_APPS / sizeof FX_APPS[0])

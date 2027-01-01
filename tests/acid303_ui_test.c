@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* FMOnAcid: the T-8 bass gestures on a 303 track, driven through the panel as a user would (the browser build run
- * natively, as tests/ui_test.c): the step keys, a step held with the knobs, the accent and slide layers, the tracks'
- * order, a project saved and loaded.  Writes the screens to <dir>/a3-NN-name.ppm.
+/* FMOnAcid: a 303 track's machine, gestures, tools and screens, driven through the panel as a user would (the browser build run
+ * natively, as tests/ui_test.c): the machine picker, the line's gestures, WRITE, the tools and undo, the locks, EDIT's
+ * pages, what leaves the 303 alone (kits, morph, SPELLS, WANDER, Control All, CCs), a project saved and loaded.  Writes the screens to <dir>/a3-NN-name.ppm.
  *   cc -O1 -I build/gen -I firmware/src tests/acid303_ui_test.c -o build/acid303_ui_test -lm
  * Code written by Claude (Anthropic) for Marko Brajkovic. */
 #include <stdio.h>
@@ -56,12 +56,35 @@ static void check(int ok, const char *what)
 #define P (&pat[sq.active])
 #define D2 1u
 #define D3 2u
-static uint32_t fl(uint32_t t, uint32_t s) { return P->lhi[t][s] & (A3L_ACC | A3L_SLD | A3L_TIE); }
+static uint32_t fl(uint32_t t, uint32_t s) { return P->lhi[t][s] & (A3L_ACC | A3L_SLD); }
+static void down(uint32_t b) { btns |= 1u << b; web_buttons(btns); run_ms(40); }
+static void up(uint32_t b) { btns &= ~(1u << b); web_buttons(btns); run_ms(40); }
+static void grab(uint8_t *n, uint8_t *f)             /* Drum 2's line */
+{
+    uint32_t i;
+    for (i = 0; i < 64u; i++) {
+        n[i] = P->step[D2][i].note;
+        f[i] = (uint8_t)a3_flags(P, D2, i);
+    }
+}
+static int same(const uint8_t *n, const uint8_t *f)
+{
+    uint8_t a[64], b[64];
+    grab(a, b);
+    return !memcmp(a, n, 64) && !memcmp(b, f, 64);
+}
+static int postsame(const uint8_t *p)
+{
+    uint32_t i;
+    for (i = 0; i < A3_NPOST; i++)
+        if (par[A3_POST[i] + D2] != p[i])
+            return 0;
+    return 1;
+}
 
 int main(int argc, char **argv)
 {
     uint16_t pp[4];
-    uint32_t k;
     if (argc > 1)
         shots = argv[1];
     ux_still = 1;
@@ -81,269 +104,266 @@ int main(int argc, char **argv)
     black(6); check(ui.track == D3, "black key 7: Drum 3");
     turn(EN_ALGO, -1); check(ui.track == D2, "ALGORITHM back one place: Drum 2");
     turn(EN_ALGO, -1); check(ui.track == 6u, "ALGORITHM back one more: OH");
-    /* ---- Drum 2 on the 303 ---- */
-    par_set(PAR_MODEL1 + D2, MD_EN);
-    black(5);
-    seq_clear_track(D2, P);
-    run_ms(60);
-    check(A3_ON(D2) && !A3_ON(D3) && !A3_ON(0), "Drum 2 on the 303 model, the others not");
-    page_params(pp);
-    check(pp[0] == PAR_BPM && pp[1] == PAR_SHUFFLE && pp[2] == PAR_TRACK_LENGTH && pp[3] == VP_A3_LAYER,
-          "a 303 track's grid: Tempo, Shuffle, Length, Layer");
-    /* ---- T1: a step key puts a note (C2 first), again takes it; the note deleted is the next new step's ---- */
-    white(0);
-    check(main_on(P, D2, 0) && snote(P, D2, 0) == 60u && !fl(D2, 0), "T1: an empty step tapped: C2 (note 60), no accent, slide or tie");
-    /* ---- T2: the step held: KNOB 1 its note, KNOB 2 its accent, KNOB 3 its slide ---- */
-    white(2);
-    key_hold(2);
-    page_params(pp);
-    check(pp[0] == VP_A3_NOTE && pp[1] == VP_A3_ACC && pp[2] == VP_A3_SLD && pp[3] == VP_NONE, "T2: a step held: Note, Accent, Slide");
-    slow(EN_K1, 7);
-    check(snote(P, D2, 2) == 67u, "T2: KNOB 1 seven up: G2 (note 67)");
-    turn(EN_K2, 1);
-    turn(EN_K3, 1);
-    shot("step-held");
-    key_up(2);
-    check(main_on(P, D2, 2) && fl(D2, 2) == (A3L_ACC | A3L_SLD), "T2: accent and slide on; let go, the step stays on");
-    key_hold(3);
-    turn(EN_K1, 200);
-    key_up(3);
-    check(main_on(P, D2, 3) && (fl(D2, 3) & A3L_TIE), "T2: KNOB 1 to the top on an empty step: n.tie, the step on");
-    key_hold(3);
-    slow(EN_K1, -1);
-    key_up(3);
-    check(main_on(P, D2, 3) && !(fl(D2, 3) & A3L_TIE) && snote(P, D2, 3) == 120u, "T2: one down from the tie: C7 (note 120)");
-    key_hold(3);
-    turn(EN_K1, -200);
-    key_up(3);
-    check(!main_on(P, D2, 3), "T2: KNOB 1 to the bottom: n.oFF, the step off");
-    white(5);
-    check(main_on(P, D2, 5) && snote(P, D2, 5) == 60u, "T1: a new step after the knob's n.oFF: still C2 (no step key has deleted a note)");
-    white(2);
-    check(!main_on(P, D2, 2), "T1: a full step tapped: off");
-    white(2);
-    check(main_on(P, D2, 2) && snote(P, D2, 2) == 67u && !fl(D2, 2), "T1: tapped again: the note it lost (G2), born with no accent or slide");
-    white(6);
-    check(main_on(P, D2, 6) && snote(P, D2, 6) == 67u, "T1: a new step takes the note last deleted (G2)");
-    white(6);
-    /* ---- T4: the layers: b.ACC, the step keys put and take the accents; b.SLd, the slides ---- */
-    turn(EN_K4, 1);
-    check(ui.a3_layer == 1u, "T4: KNOB 4 one up: the b.ACC layer");
-    white(9);
-    check(!main_on(P, D2, 9) && !fl(D2, 9), "T4 b.ACC: an empty step's key: nothing (no accent kept for later)");
-    white(0); white(5);
-    check(fl(D2, 0) == A3L_ACC && fl(D2, 5) == A3L_ACC && main_on(P, D2, 0), "T4 b.ACC: two step keys: their accents on, the steps as they were");
-    white(5);
-    check(!fl(D2, 5), "T4 b.ACC: again: the accent off");
-    shot("layer-acc");
-    turn(EN_K4, 1);
-    check(ui.a3_layer == 2u, "T4: KNOB 4 again: the b.SLd layer");
-    white(0); white(2);
-    check(fl(D2, 0) == (A3L_ACC | A3L_SLD) && fl(D2, 2) == A3L_SLD, "T4 b.SLd: the slides on, the accent kept");
-    shot("layer-sld");
-    turn(EN_K4, -2);
-    check(ui.a3_layer == 0u, "T4: KNOB 4 back: the NOTE layer");
-    /* ---- a tie drawn, a line of it ---- */
-    key_hold(1); turn(EN_K1, 200); key_up(1);
-    white(8); white(10); white(12);
-    key_hold(10); turn(EN_K1, -200); slow(EN_K1, 13); turn(EN_K2, 1); key_up(10);   /* C1, accented */
-    check(snote(P, D2, 10) == 48u && fl(D2, 10) == A3L_ACC, "T2: from n.oFF thirteen up: C1 (note 48), accented");
-    shot("grid-303");
-    /* ---- another track is Elixir's as it was ---- */
-    black(0);
-    page_params(pp);
-    check(pp[3] == VP_TRACK_VOL, "D1's grid: Volume on KNOB 4, as Elixir's");
-    k = P->lhi[0][4];
-    white(4);
-    check(main_on(P, 0, 4) && P->lhi[0][4] == k, "D1: a step key is a step, nothing else");
-    black(5);
-    /* ---- the layers leave a drum track alone ---- */
-    turn(EN_K4, 1);
-    black(1);
-    white(6);
-    check(main_on(P, 3, 6) && !fl(3, 6), "SN with Drum 2 left on b.ACC: its step key still puts a step");
-    black(5);
-    turn(EN_K4, -1);
-    /* ---- a project saved and loaded: the three bits come back ---- */
+    /* ---- the machine: OCT- held + ALGORITHM, OCT- let go ---- */
     {
-        uint8_t before[64];
-        for (k = 0; k < 64u; k++)
-            before[k] = P->lhi[D2][k];
-        check(proj_save(0, "A3TEST  ") == 0, "a project saved");
+        uint8_t was[NPAR];
+        black(5);
+        par_set(PAR_VOL1 + D2, 33); par_set(PAR_SHAPE1 + D2, 2); par_set(PAR_AMOUNT_LFO1 + D2, 77); par_set(PAR_COARSE2, 41);
+        run_ms(20);
+        memcpy(was, par, NPAR);
         seq_clear_track(D2, P);
-        check(!fl(D2, 0), "(the track cleared: no bits)");
-        check(proj_load(0) == 0, "the project loaded");
-        run_ms(100);
-        check(!memcmp(before, P->lhi[D2], 64) && fl(D2, 0) == (A3L_ACC | A3L_SLD) && (fl(D2, 1) & A3L_TIE),
-              "accent, slide and tie come back as saved");
+        down(B_OCTDN); turn(EN_ALGO, 1);
+        check(a3u.pick == 2u && !A3_ON(D2) && ui.track == D2, "OCT- held, ALGORITHM turned: the picker on 303, nothing changed yet");
+        shot("machine");
+        up(B_OCTDN);
+        check(A3_ON(D2) && !A3_ON(D3) && !A3_ON(0) && ui.mode == M_HOME, "OCT- let go: Drum 2 is a 303, the others not");
+        check(par[PAR_AMOUNT_LFO1 + D2] == 0 && par[PAR_MODEL1 + D2] == 0 && par[PAR_COARSE2] == 41u, "its own mix; the LXR's LFO off on it");
+        check(par[PAR_DRIVE1 + D2] == 0, "a new 303: the shape's drive off");
+        par_set(PAR_VOL1 + D2, 99);
+        down(B_OCTDN); turn(EN_ALGO, -1); up(B_OCTDN); run_ms(40);
+        check(!A3_ON(D2) && !memcmp(was, par, NPAR), "back to LXR: the drum's sound as it was, every value");
+        down(B_OCTDN); turn(EN_ALGO, 1); up(B_OCTDN); run_ms(40);
+        check(A3_ON(D2) && par[PAR_VOL1 + D2] == 99u, "the 303 again: its own volume is there");
+        black(1); down(B_OCTDN); turn(EN_ALGO, 1);
+        check(!a3u.pick, "the snare: no 303 there yet"); up(B_OCTDN);
+        check(!A3_ON(3) && ui.track == 3u, "(nothing changed on it)");
+        black(5);
     }
-    /* ---- an empty step held: Accent and Slide do nothing; a step off loses its switches ---- */
-    key_hold(9); turn(EN_K2, 1); turn(EN_K3, 1); key_up(9);
-    check(!main_on(P, D2, 9) && !fl(D2, 9), "T2: an empty step held, Accent and Slide turned: nothing");
-    check(fl(D2, 0) == (A3L_ACC | A3L_SLD), "(step 1 has its accent and slide)");
-    white(0);
-    check(!main_on(P, D2, 0) && !fl(D2, 0), "a step off: no accent or slide left");
-    key_hold(0); slow(EN_K1, 5); key_up(0);
-    check(main_on(P, D2, 0) && !fl(D2, 0), "T2: the Note knob puts a step there: plain");
-    /* ---- a generator's track: the live copy follows the knobs ---- */
-    P->gen[D2][0] = GEN_TURING;
-    run_ms(200);
-    if (gen_live(P, D2)) {
-        key_hold(12); slow(EN_K1, 5); turn(EN_K2, 1); key_up(12);
-        check(main_on(P, D2, 12) && main_on(&gpat, D2, 12) && gpat.lhi[D2][12] == P->lhi[D2][12] && fl(D2, 12) == A3L_ACC,
-              "generator on: the Note knob's step and its accent are in the live copy too");
-        key_hold(12); turn(EN_K1, -200); key_up(12);
-        check(!main_on(P, D2, 12) && !main_on(&gpat, D2, 12) && !(gpat.lhi[D2][12] & 0x13u),
-              "generator on: the Note knob's OFF is in the live copy too");
-        key_hold(13); turn(EN_K1, 200); key_up(13);
-        check(main_on(&gpat, D2, 13) && (gpat.lhi[D2][13] & A3L_TIE), "generator on: a TIE is in the live copy too");
-    } else
-        check(0, "(the generator did not go live: the three checks above did not run)");
-    P->gen[D2][0] = 0;
-    run_ms(100);
-    /* ---- T3: the step keyboard: KEYS + REC, stopped: a key writes the step shown and goes on ---- */
-    seq_clear_track(D2, P);
-    press(B_HOME);
-    btns |= 1u << B_OCTDN; web_buttons(btns); run_ms(40);
-    press(B_EDIT);
-    btns &= ~(1u << B_OCTDN); web_buttons(btns); run_ms(40);
-    check(ui.mode == M_KEYS && ui.track == D2 && !a3_stepkb(), "SHIFT + EDIT: KEYS on Drum 2; REC off: the keys only play");
-    tap_key(WHITE_KEY[0]);
-    check(!main_on(P, D2, 0), "KEYS without REC: a key writes nothing");
-    press(B_REC);
+    /* ---- the line: taps ---- */
     page_params(pp);
-    check(sq.rec && a3_stepkb() && ui.a3_st == 0 && pp[0] == VP_KOCT && pp[1] == VP_A3_ST && pp[2] == VP_A3_ACC && pp[3] == VP_A3_SLD,
-          "REC on: the step keyboard at St. 1; Octave, Step, Accent, Slide");
+    check(pp[0] == VP_A3K && pp[1] == VP_A3K + 1 && pp[2] == VP_A3K + 2 && pp[3] == VP_A3K + 3, "the line: Cutoff, Reso, Env Mod, Decay");
+    white(0); check(main_on(P, D2, 0) && !fl(D2, 0) && snote(P, D2, 0) == 60u, "a tap on a rest: a note, C2");
+    white(0); check(main_on(P, D2, 0) && fl(D2, 0) == A3L_SLD, "again: slide");
+    white(0); check(fl(D2, 0) == A3L_ACC, "again: accent");
+    white(0); check(fl(D2, 0) == (A3L_ACC | A3L_SLD), "again: accent and slide");
+    white(0); check(!main_on(P, D2, 0) && !fl(D2, 0), "again: a rest");
+    white(0);
+    /* ---- ENV, SEL held ---- */
+    down(B_ENV); check(ui.mode == M_HOME && a3u.mod == 1u, "ENV held opens no page");
+    white(0); white(4); check(fl(D2, 0) == A3L_ACC && main_on(P, D2, 4) && fl(D2, 4) == A3L_ACC, "ENV + steps: accents (on a rest: a note with it)");
+    white(0); check(main_on(P, D2, 0) && !fl(D2, 0), "ENV + the step again: its accent off, the note stays");
+    shot("accents"); up(B_ENV); check(!a3u.mod, "ENV let go");
+    down(B_SCL); white(0); white(5); check(fl(D2, 0) == A3L_SLD && fl(D2, 5) == A3L_SLD && fl(D2, 4) == A3L_ACC, "SEL + steps: slides");
+    shot("slides"); up(B_SCL);
+    /* ---- a step held: PRESETS, OCT-, OCT+, KNOB 1 ---- */
+    key_hold(4); slow(EN_PRESET, 3);
+    check(snote(P, D2, 4) == 63u && !ui.kb_open, "a step held, PRESETS: three semitones up, no kit browser");
+    press(B_OCTUP); check(snote(P, D2, 4) == 75u && !ui.copy, "OCT+: an octave up");
+    press(B_OCTDN); press(B_OCTDN); check(snote(P, D2, 4) == 51u && !ui.shift, "OCT- twice: two down");
+    press(B_OCTDN); press(B_OCTDN); press(B_OCTDN); check(snote(P, D2, 4) == 39u, "OCT- at the bottom: no further than C0");
+    press(B_OCTUP);
     {
-        uint32_t n0 = 53u + WHITE_KEY[0] + 12u * (ui.koct - 3u), n1 = 53u + WHITE_KEY[2] + 12u * (ui.koct - 3u);
-        tap_key(WHITE_KEY[0]);
-        check(main_on(P, D2, 0) && snote(P, D2, 0) == n0 && !fl(D2, 0) && ui.a3_st == 1, "a key: its note in step 1, plain; on to St. 2");
-        turn(EN_K3, 1);
-        check(fl(D2, 0) == A3L_ACC && !fl(D2, 1), "Accent turned: the step just written takes it");
-        tap_key(WHITE_KEY[2]);
-        turn(EN_K4, 1);
-        check(main_on(P, D2, 1) && snote(P, D2, 1) == n1 && fl(D2, 1) == A3L_SLD && ui.a3_st == 2, "the next key: step 2; Slide turned: its slide");
-        btns |= 1u << B_OCTDN; web_buttons(btns); run_ms(40);
-        tap_key(WHITE_KEY[5]);
-        btns &= ~(1u << B_OCTDN); web_buttons(btns); run_ms(40);
-        check(main_on(P, D2, 2) && fl(D2, 2) == A3L_TIE && ui.a3_st == 3, "OCT- + a key: a tie in step 3; on to St. 4");
-        tap_key(BLACK_KEY[0]);
-        check(main_on(P, D2, 3) && snote(P, D2, 3) == 53u + BLACK_KEY[0] + 12u * (ui.koct - 3u) && ui.a3_st == 4, "a black key is a note too (step 4)");
-        slow(EN_K2, 3);
-        check(ui.a3_st == 7 && !main_on(P, D2, 4) && !main_on(P, D2, 5) && !main_on(P, D2, 6), "Step three up: St. 8, the steps passed left empty (rests)");
-        slow(EN_K2, -7);
-        turn(EN_K3, -1);
-        check(ui.a3_st == 0 && !fl(D2, 0) && snote(P, D2, 0) == n0, "Step back to St. 1, Accent off: that step's accent off, its note kept");
-        tap_key(WHITE_KEY[2]);
-        check(snote(P, D2, 0) == n1 && !fl(D2, 0) && ui.a3_st == 1, "a key there: the step's note replaced");
-        ui.a3_st = 15;
-        tap_key(WHITE_KEY[0]);
-        check(main_on(P, D2, 15) && ui.a3_st == 0, "after the last step: St. 1 again");
-        ui.force = 1; run_ms(120);
-        shot("step-keyboard");
+        uint32_t c0 = a3_kn[D2][A3K_CUT];
+        slow(EN_K1, 5);
+        check(lk_get(P, D2, 4, A3_LK + A3K_CUT) == (int32_t)c0 + 5 && a3_kn[D2][A3K_CUT] == c0, "KNOB 1: that step's lock, the knob as it was");
+        shot("held");
     }
-    press(B_REC);
-    check(!sq.rec && !a3_stepkb(), "REC off: the keys play again");
-    btns |= 1u << B_OCTDN; web_buttons(btns); run_ms(40);
-    press(B_EDIT);
-    btns &= ~(1u << B_OCTDN); web_buttons(btns); run_ms(40);
-    check(ui.mode != M_KEYS && !ui.kplay, "SHIFT + EDIT again: KEYS off");
-    /* ---- the 303's MODEL page ---- */
-    press(B_HOME);
-    press(B_EDIT);
-    for (k = 0; k < 12u && ui.sect != S_MODEL; k++)
-        press(B_EDIT);
-    check(ui.mode == M_SOUND && ui.sect == S_MODEL && ui.track == D2, "EDIT to Drum 2's MODEL page");
-    ui.force = 1;
-    run_ms(120);
-    shot("model-303");
-    /* ---- dEVILish: two pages on a 303 track, kept in the LXR knobs a 303 never sounds ---- */
+    key_up(4); check(main_on(P, D2, 4) && fl(D2, 4) == A3L_ACC, "let go: the step as it was set, no tap");
+    key_hold(9); slow(EN_PRESET, -2); key_up(9); check(main_on(P, D2, 9) && snote(P, D2, 9) == 58u, "a rest held, PRESETS: its note, on");
+    /* ---- the knobs, LFO, OCT- + the knobs, no shortcuts ---- */
     {
-        static const uint8_t SS[4] = {S_FM, S_CLICK, S_FILTER, S_AEG};
-        uint8_t l[NSPG][2];
-        uint32_t v, i, j, q, n, found, bad = 0, hasfm = 0, hascl = 0, hasflt = 0;
-        for (v = 0; v < 3u; v++)
-            for (i = 0; i < 13u; i++) {
-                for (found = 0, j = 0; j < 4u; j++)
-                    for (q = 8; q < 16u; q++)
-                        found |= LXR_PAGES[v][SS[j]][q] == A3_DV_PAR(i, v);
-                bad += !found;
-                for (j = 0; j < i; j++)
-                    bad += A3_DV_PAR(j, v) == A3_DV_PAR(i, v);
+        uint32_t c0 = a3_kn[D2][A3K_CUT], b0 = par[PAR_BPM], v0 = par[PAR_VOL1 + D2];
+        slow(EN_K1, 4); check(a3_kn[D2][A3K_CUT] == c0 + 4u && a3v[D2].k[A3_CUT] == c0 + 4u, "KNOB 1: Cutoff, in the voice too");
+        press(B_LFO); check(ui.mode == M_HOME && a3_kn[D2][A3K_WAVE] == 1u, "LFO: square");
+        press(B_LFO); check(a3_kn[D2][A3K_WAVE] == 0u, "LFO again: saw");
+        down(B_OCTDN); slow(EN_K1, 2); slow(EN_K4, 3);
+        check(vp_get(PAR_BPM) == b0 + 2u && par[PAR_VOL1 + D2] == v0 + 3u && a3_kn[D2][A3K_CUT] == c0 + 4u, "OCT- held: KNOB 1 the tempo, KNOB 4 the volume");
+        white(7); white(9); white(12);
+        check(ui.mode == M_HOME, "OCT- + steps 8, 10, 13: no LOAD, RESET, RELOAD here");
+        up(B_OCTDN); check(!main_on(P, D2, 7) && !main_on(P, D2, 12), "(and no step put)");
+    }
+    /* ---- the tools: SEQ held + the black keys; undo ---- */
+    {
+        uint8_t n0[64], f0[64], n1[64], f1[64]; uint32_t i, c;
+        press(B_SEQ); check(ui.mode == M_EUCLID, "SEQ tapped: the track's pages, as it is let go");
+        press(B_HOME); check(ui.mode == M_HOME, "(HOME: the line)");
+        run_ms(2100);
+        grab(n0, f0); a3u.rng = 12345u;
+        down(B_SEQ); run_ms(60); shot("tools"); black(0);
+        check(ui.mode == M_HOME && ui.track == D2, "SEQ held + black key 1: no track change"); grab(n1, f1);
+        check(memcmp(f0, f1, 64) != 0 && f1[0] & 0x80, "a new line; its step 1 a note");
+        for (i = 0, c = 0; i < 16u; i++) c += n1[i] < 48u || n1[i] > 96u;
+        check(!c, "its notes between C1 and C5");
+        black(1); up(B_SEQ); check(same(n0, f0), "black key 2: undone, every note and mark");
+        check(ui.mode == M_HOME, "SEQ let go after a tool: no page");
+        a3u.rng = 12345u; down(B_SEQ); black(0); up(B_SEQ); check(same(n1, f1), "the same seed: the same line");
+        shot("line");
+        down(B_SEQ); black(3); check(snote(P, D2, 0) == n1[1] && snote(P, D2, 15) == n1[0], "4: rotated <");
+        black(4); check(same(n1, f1), "5: rotated > : back"); black(1); black(1); check(same(n1, f1), "two undos: the line before the two");
+        (void)lk_put(P, D2, 3, A3_LK + A3K_RES, 9); black(3);
+        check(lk_get(P, D2, 2, A3_LK + A3K_RES) == 9, "a rotation takes the locks along"); black(1);
+        check(lk_get(P, D2, 3, A3_LK + A3K_RES) == 9 && lk_get(P, D2, 2, A3_LK + A3K_RES) < 0 && same(n1, f1), "its undo brings them back");
+        black(5); for (i = 0, c = 0; i < 64u; i++) c += main_on(P, D2, i); check(!c && lk_get(P, D2, 3, A3_LK + A3K_RES) == 9, "6: cleared");
+        black(1); check(same(n1, f1), "undone"); black(5); black(5); check(lk_get(P, D2, 3, A3_LK + A3K_RES) < 0, "6 on an empty line: its locks");
+        black(1); up(B_SEQ); check(same(n1, f1), "and the line back again");
+        /* the depth */
+        a3u.un = 0; down(B_SEQ);
+        for (i = 0; i < 20u; i++) { if (i == 4u) grab(n0, f0); black(2); }
+        for (i = 0; i < 16u; i++) black(1);
+        check(same(n0, f0) && !a3u.un, "20 variations, 16 undos: the line before the 5th, byte for byte");
+        black(1); check(!strcmp(ui.msg, "NOTHING TO UNDO"), "one more: nothing to undo"); up(B_SEQ);
+        /* hand edits merge within 2 s */
+        run_ms(2100); a3u.un = 0; grab(n0, f0); white(2); white(2); white(6); check(a3u.un == 1u, "three taps in a row: one undo");
+        run_ms(2100); white(8); check(a3u.un == 2u, "after 2 s: another");
+        down(B_SEQ); black(1); black(1); up(B_SEQ); check(same(n0, f0), "both undone");
+        /* the variation's measure: 16 notes, 1000 seeds */
+        for (i = 0; i < 16u; i++) { P->step[D2][i].note = note_keep(D2, 57 + (i * 5u) % 12u); a3_put(P, D2, i, 0x80u | (i % 5u == 0u ? A3L_ACC : 0u)); }
+        grab(n0, f0);
+        {
+            uint32_t ch = 0, rep = 0, s, sd, first = 0, old1 = 0;
+            for (sd = 1; sd <= 1000u; sd++) {
+                uint32_t said;
+                a3u.rng = sd * 2654435761u | 1u; a3u.un = 0;
+                said = a3_vary();
+                for (s = 0; s < 16u; s++) { int d = P->step[D2][s].note != n0[s] || a3_flags(P, D2, s) != f0[s]; ch += (uint32_t)d; rep += (uint32_t)d; }
+                rep -= said; first += !main_on(P, D2, 0);
+                for (s = 0; s < 16u; s++) { P->step[D2][s].note = n0[s]; a3_put(P, D2, s, f0[s]); }
             }
-        check(!bad, "dEVILish's 13 places: each one of the track's own FM, TRANSIENT, FILTER or AMP EG knobs, no two the same");
-        check(ui.mode == M_SOUND && ui.track == D2 && A3_ON(D2), "(on Drum 2's sound pages)");
-        n = sound_pages(l);
-        for (i = 0; i < n; i++) {
-            hasfm |= l[i][0] == S_FM;
-            hascl |= l[i][0] == S_CLICK;
-            hasflt |= l[i][0] == S_FILTER || l[i][0] == S_AEG;
+            (void)old1;
+            printf("     (the variation: %u.%02u %% of the steps changed, 1000 seeds)\n", ch * 100u / 16000u, ch * 10000u / 16000u % 100u);
+            check(ch * 100u >= 27u * 16000u && ch * 100u <= 33u * 16000u && !rep && !first, "30 % of the steps, 3 points either way; step 1 never goes");
         }
-        check(hasfm && hascl && !hasflt, "a 303 track's pages: dEVILish's two sections; no FILTER, no AMP EG");
-        ui.sect = S_FM; ui.half = 0; ui.force = 1; run_ms(60);
-        page_params(pp);
-        check(pp[0] == VP_DV + 12u && pp[1] == VP_DV && pp[2] == VP_DV + 1u && pp[3] == VP_DV + 2u, "dEVILish 1/2: the switch, OVDR, FM, TRCK");
-        check(vp_get(VP_DV + 12u) == 0 && vp_get(VP_DV) == 25u && vp_get(VP_DV + 3u) == 64u && vp_get(VP_DV + 5u) == 50u,
-              "never touched: off, and the TB-303's values shown (OVDR 25, VDEC 64, ADEC 50)");
-        run_ms(50);
-        check(!a3v[D2].k[A3_DFON], "the voice: dEVILish off");
-        turn(EN_K1, 1);
-        for (bad = 0, i = 0; i < 12u; i++)
-            bad += par[A3_DV_PAR(i, D2)] != A3_NEUTRAL[i];
-        check(par[A3_DV_PAR(12u, D2)] == A3_DV_ON && !bad, "the switch turned on: on, the twelve set to the TB-303's");
-        slow(EN_K2, 5);
-        run_ms(50);
-        check(par[A3_DV_PAR(0, D2)] == 30u && a3v[D2].k[A3_DFON] == 1u && a3v[D2].k[A3_DF] == 30u, "OVDR five up: 30, in the voice too");
-        ui.force = 1; run_ms(80);
-        shot("devilish-1");
-        ui.sect = S_CLICK; ui.half = 0; ui.force = 1; run_ms(60);
-        page_params(pp);
-        check(pp[0] == VP_DV + 7u && pp[3] == VP_DV + 10u, "dEVILish 2: SWP, SPD, MUFF, CUTX");
-        turn(EN_K1, 5);
-        run_ms(50);
-        check(par[A3_DV_PAR(7u, D2)] == 2u && a3v[D2].k[A3_DF + 7] == 2u, "SWP to the end: SELF (2), no further");
-        ui.force = 1; run_ms(80);
-        shot("devilish-2");
-        ui.sect = S_FM; ui.half = 0;
-        turn(EN_K1, -1);
-        run_ms(50);
-        check(par[A3_DV_PAR(12u, D2)] == A3_DV_SET && !a3v[D2].k[A3_DFON] && par[A3_DV_PAR(0, D2)] == 30u, "the switch off: the voice plain, the knobs kept");
-        turn(EN_K1, 1);
-        check(par[A3_DV_PAR(12u, D2)] == A3_DV_ON && par[A3_DV_PAR(0, D2)] == 30u && par[A3_DV_PAR(7u, D2)] == 2u, "on again: as they were left");
-        check(sect_half_used(0, S_FILTER, 0) && sect_par(0, S_FM, 0, 0) == LXR_PAGES[0][S_FM][8], "D1 (LXR): its FILTER and FM pages as Elixir's");
-        for (bad = 0, i = 0; i < 13u; i++)
-            bad += par_unheard(D2, A3_DV_PAR(i, D2)) != 2u;
-        check(!bad && !par_unheard(0, A3_DV_PAR(3u, 0)), "dEVILish's 13 places read as unheard on the 303 track (SPELLS and WANDER skip them); on D1 they are the LXR's");
+        {                                            /* the new line's: notes, accents, slides; the root */
+            uint32_t sd, s, nn = 0, na = 0, ns = 0, bad = 0;
+            for (sd = 1; sd <= 1000u; sd++) {
+                a3u.rng = sd * 2246822519u | 1u; a3u.un = 0;
+                P->step[D2][0].note = note_keep(D2, 57); a3_put(P, D2, 0, 0x80u);
+                a3_new_line();
+                bad += !main_on(P, D2, 0) || snote(P, D2, 0) != 57u;
+                for (s = 0; s < 16u; s++) { nn += main_on(P, D2, s); na += (fl(D2, s) & A3L_ACC) != 0; ns += (fl(D2, s) & A3L_SLD) != 0;
+                    bad += !((0x5ADu >> ((snote(P, D2, s) + 120u - 57u) % 12u)) & 1u); }
+            }
+            printf("     (new lines: %u notes, %u accents, %u slides in 16000 steps)\n", nn, na, ns);
+            check(!bad, "1000 new lines: step 1 the root, every note in its minor");
+        }
+        for (i = 0; i < 16u; i++) { P->step[D2][i].note = n0[i]; a3_put(P, D2, i, f0[i]); }
     }
-    /* ---- Control All leaves a 303 track's dEVILish alone ---- */
+    /* ---- WRITE ---- */
     {
-        uint32_t i, bad = 0, sw = par[A3_DV_PAR(12u, D2)];
-        uint8_t was[13];
-        static const uint8_t SS[4] = {S_FM, S_CLICK, S_FILTER, S_AEG};
-        for (i = 0; i < 13u; i++)
-            was[i] = par[A3_DV_PAR(i, D2)];
-        for (i = 0; i < 4u; i++) {
-            uint32_t h, k;
-            for (h = 0; h < 2u; h++)
-                for (k = 0; k < 4u; k++)
-                    bad += ca_par_at(0, SS[i], h, k, D2) != 0u;
+        uint32_t i;
+        for (i = 0; i < 16u; i++) a3_put(P, D2, i, 0);
+        press(B_REC); check(a3_wr() && !sq.rec && a3u.st == 0u, "REC: WRITE, at step 1; no live recording");
+        white(0); check(main_on(P, D2, 0) && snote(P, D2, 0) == 53u && a3u.st == 1u, "a white key: its note (F1) in step 1, on to 2");
+        black(0); check(snote(P, D2, 1) == 53u + BLACK_KEY[0] && a3u.st == 2u, "a black key too");
+        down(B_ENV); white(2); up(B_ENV); check(fl(D2, 2) == A3L_ACC, "ENV held: accented");
+        down(B_SCL); white(3); up(B_SCL); check(fl(D2, 3) == A3L_SLD && a3u.st == 4u, "SEL held: a slide");
+        a3_put(P, D2, 4, 0x80u); press(B_LFO); check(!main_on(P, D2, 4) && a3u.st == 5u && !a3_kn[D2][A3K_WAVE], "LFO: a rest, and on");
+        press(B_OCTUP); white(0); check(snote(P, D2, 5) == 65u, "OCT+: an octave up");
+        press(B_OCTDN); press(B_OCTDN); white(0); check(snote(P, D2, 6) == 41u && !ui.shift, "OCT- twice: one below");
+        shot("write");
+        turn(EN_PRESET, -3); check(a3u.st == 4u && !ui.kb_open, "PRESETS: its step back");
+        { uint32_t c0 = a3_kn[D2][A3K_CUT]; slow(EN_K1, 1); check(a3_kn[D2][A3K_CUT] == c0 + 1u, "KNOB 1: still Cutoff"); }
+        turn(EN_ALGO, -1); check(ui.track == 6u && !a3u.wr, "ALGORITHM: another track, out of WRITE"); black(5);
+        press(B_REC); turn(EN_PRESET, -1); check(a3u.st == 15u, "from step 1 back: 16"); white(1); check(a3u.st == 0u, "after 16: 1");
+        down(B_SEQ); black(5); up(B_SEQ); check(!main_on(P, D2, 0) && a3_wr(), "the tools work in WRITE"); press(B_REC); check(!a3u.wr && ui.mode == M_HOME, "REC again: the line");
+        white(3); check(main_on(P, D2, 3), "(the keys are steps again)");
+    }
+    /* ---- EDIT's seven pages ---- */
+    {
+        uint8_t l[NSPG][2]; uint32_t i, seen[A3K_N + 2] = {0}, bad = 0;
+        press(B_EDIT); check(ui.mode == M_SOUND && sound_pages(l) == 7u && a3_page() == 0u, "EDIT: seven pages, SOUND first");
+        for (i = 0; i < 7u; i++) {
+            uint32_t j; page_params(pp);
+            for (j = 0; j < 4u; j++) if (pp[j] >= VP_A3K && pp[j] <= VP_A3X) seen[pp[j] - VP_A3K]++;
+            ui.force = 1; run_ms(80);
+            shot(i == 0u ? "sound" : i < 4u ? "devilish" : i == 4u ? "shape" : i == 5u ? "insert" : "sends");
+            if (i < 6u) turn(EN_SELECT, 1);
         }
-        check(!bad, "Control All from Drum 1's FM, TRANSIENT, FILTER, AMP EG pages: nothing of the 303 track's");
-        check(ca_par_at(0, S_MIX, 0, 0, D2) != 0u, "(its MIX page is still reached)");
-        ui.track = D2; ui.sect = S_FM; ui.half = 0;
-        btns |= 1u << B_OCTUP; web_buttons(btns); run_ms(40);
-        turn(EN_K3, 2);
-        btns &= ~(1u << B_OCTUP); web_buttons(btns); run_ms(40);
-        for (bad = 0, i = 0; i < 13u; i++)
-            bad += i != 1u && par[A3_DV_PAR(i, D2)] != was[i];
-        check(!bad && par[A3_DV_PAR(12u, D2)] == sw, "OCT+ and a knob on dEVILish's page: that knob at most, nothing else");
+        turn(EN_SELECT, 1); check(a3_page() == 6u, "SELECT past the last: there");
+        for (i = A3K_ACC; i < A3K_N; i++) bad += i == A3K_DV + 10u || i == A3K_DV + 11u ? 0u : seen[i] != 1u;
+        check(!bad && seen[A3K_N] == 1u, "every knob of the 303 on one page, once (CUTX and ENVX in Range X)");
+        turn(EN_SELECT, -3); page_params(pp); check(pp[0] == VP_A3K + A3K_DV + 7u && pp[3] == VP_A3X, "dEVILish 3: SWP, SPD, MUFF, Range X");
+        vp_set(VP_A3X, 3); check(a3_kn[D2][A3K_DV + 10] && a3_kn[D2][A3K_DV + 11] && vp_get(VP_A3X) == 3u, "Range X: BOTH");
+        vp_set(VP_A3X, 0); vp_set(VP_A3K + A3K_DV, 70); run_ms(10); check(a3v[D2].k[A3_DF] == 25u, "dEVILish off: the voice has the TB-303's");
+        vp_set(VP_A3K + A3K_DVON, 1); run_ms(10); check(a3v[D2].k[A3_DF] == 70u, "on: the knobs as they were set"); vp_set(VP_A3K + A3K_DVON, 0);
+        turn(EN_PRESET, 1); check(!ui.sb_open, "PRESETS there: no LXR sound list");
+        press(B_HOME);
+    }
+    /* ---- the step LOCKS page ---- */
+    {
+        uint32_t i; lk_clear(P, D2, 0, 64); (void)lk_put(P, D2, 3, A3_LK + A3K_ENV, 44);
+        ui.step = 3; press(B_SEQ); press(B_SEQ); check(ui.mode == M_STEP, "(the step pages)");
+        for (i = 0; i < 3u; i++) turn(EN_SELECT, 1);
+        page_params(pp); check(pp[0] == PAR_P1_DEST, "(LOCKS)"); shot("locks");
+        check(vp_get(PAR_P2_DEST) == LOCK_RUSH_IDX + 1u + A3K_ENV && vp_get(PAR_P1_VAL) == 44u, "the 303's lock in the list");
+        slow(EN_K3, 2); check(lk_get(P, D2, 3, A3_LK + A3K_ENV) == 46, "its value turned");
+        slow(EN_K2, 1); check(lk_get(P, D2, 3, A3_LK + A3K_DEC) == 46 && lk_get(P, D2, 3, A3_LK + A3K_ENV) < 0, "its knob turned: Decay");
+        press(B_HOME); lk_clear(P, D2, 0, 64);
+    }
+    /* ---- what leaves the 303 alone ---- */
+    {
+        uint8_t kn[3][A3K_N], post[A3_NPOST], n0[64], f0[64], lx[NPAR]; uint32_t i, f, bad = 0;
+        down(B_SEQ); black(0); up(B_SEQ);
+        memcpy(kn, a3_kn, sizeof kn); grab(n0, f0);
+        for (i = 0; i < A3_NPOST; i++) post[i] = par[A3_POST[i] + D2];
+#define KEPT (A3_ON(D2) && !memcmp(kn, a3_kn, sizeof kn) && postsame(post) && same(n0, f0))
+        for (f = 0; f < FACTORY_NKITS && f < 40u; f++) { kit_factory_load(f); run_ms(4); bad += !KEPT; }
+        check(!bad, "40 factory kits loaded: the 303's knobs, mix and line as they were");
+        for (i = 0; i < KIT_LEN; i++) lx[i] = *kpar(kit_par(i));
+        kit_save_ram(5, 0);
+        { uint8_t k5[KIT_LEN]; kit_get(5, k5); check(!memcmp(k5, lx, KIT_LEN) && k5[kit_idx(PAR_VOL1 + D2)] == a3_oth[D2][0], "a kit saved has the LXR's values, not the 303's"); }
+        kit_load_morph(5); kit_factory_load(7); kit_set_morph(255); run_ms(60);
+        check(KEPT && par_base(PAR_VOL1 + D2) == post[0] && par_base(PAR_SHAPE1 + D2) == par[PAR_SHAPE1 + D2], "morph at 100 %: not the 303");
+        kit_set_morph(0); run_ms(40);
+        for (i = 0; i < 4u; i++) { kit_factory_load(20 + i); kit_save_ram(10 + i, 0); pat_set_voices(&pat[i], PV_KIT, 10 + i); pat_cp(&pat[i == 0u ? 0u : i], &pat[i]); }
+        for (i = 1; i < 4u; i++) { seq_set_next_pattern(i); run_ms(60); bad += !(A3_ON(D2) && !memcmp(kn, a3_kn, sizeof kn) && postsame(post)); }
+        seq_set_next_pattern(0); run_ms(60); check(!bad && KEPT, "four patterns with a kit each: the machine and its sound stay");
+        for (i = 0; i < 4u; i++) pat_set_voices(&pat[i], PV_FREE, 0);
+        bad = 0;
+        for (i = 0; i < 200u; i++) { sp.tracks = 127; sp.sel = (uint8_t)(i % NSPELL); sp_cast(i * 2654435761u + 1u); run_ms(2); bad += !KEPT; }
+        check(!bad, "200 spells on every track: not the 303, sound or line");
+        ui.mode = M_SOUND; ui.track = 0; ui.sect = S_SHAPE; ui.half = 0; for (i = 0; i < 4u; i++) ca_move(0, S_SHAPE, 0, i, 5); ca_move(0, S_SENDS, 0, 0, 9);
+        check(KEPT && ui.ca, "Control All from Drum 1: not the 303"); control_all_undo(); check(KEPT, "its undo neither"); ui.mode = M_HOME;
+        for (i = 1; i < NPAR; i++) if (par_voice(i) == D2 && !(a3_post(i) && !a3_mute(i)) && par_sound(i)) midi_param(i, 99);
+        check(KEPT && a3_oth[D2][A3_NHEARD] == 99u, "CCs to Drum 2's LXR knobs: to the LXR waiting, not the 303");
+        sound_init(D2, 1); check(KEPT, "RESET SOUND: not the 303's");
+        black(5);
+    }
+    /* ---- a project ---- */
+    {
+        uint8_t kn[A3K_N], n0[64], f0[64], p0[NPAR], o0[A3_NPOST]; uint32_t sg;
+        kit_factory_load(3); run_ms(10); sg = session_sig();   /* (the CCs' raw 99s out) */
+        a3_kn[D2][A3K_CUT] ^= 1u; check(session_sig() != sg, "a knob of the 303's turned: the session has changed (autosave)");
+        (void)lk_put(P, D2, 0, A3_LK + A3K_CUT, 101);
+        memcpy(kn, a3_kn[D2], A3K_N); memcpy(o0, a3_oth[D2], A3_NPOST); memcpy(p0, par, NPAR); grab(n0, f0);
+        check(proj_save(0, "A3TEST  ") == 0, "a project saved");
+        proj_new(); run_ms(30); check(!A3_ON(D2) && a3_kn[D2][A3K_CUT] == A3K_DEF[A3K_CUT], "a new project: every track the LXR's");
+        check(proj_load(0) == 0, "loaded"); run_ms(30);
+        check(A3_ON(D2) && !memcmp(kn, a3_kn[D2], A3K_N) && !memcmp(o0, a3_oth[D2], A3_NPOST) && !memcmp(p0, par, NPAR) && same(n0, f0) &&
+              lk_get(P, D2, 0, A3_LK + A3K_CUT) == 101, "the 303, its knobs, mix, line and locks as they were");
+        check(proj_save(1, "A3TEST2 ") == 0 && proj_load(1) == 0 && proj_save(0, "A3TEST  ") == 0 &&
+              !memcmp(nor + phys_base((uint32_t)pj.phys[0]) + 256, nor + phys_base((uint32_t)pj.phys[1]) + 256, PROJ_SLOT - 256u), "saved, loaded and saved again: the same bytes");
+        pat_set_voices(P, PV_KIT, 10); run_ms(20); check(proj_save(0, "A3TEST  ") == 0 && proj_load(0) == 0 && par[PAR_VOL1 + D2] == p0[PAR_VOL1 + D2] && A3_ON(D2),
+              "with a pattern's own kit too: the 303's mix is its own"); pat_set_voices(P, PV_FREE, 0);
+    }
+    /* ---- Elixir's (and 0.1, 0.2's) data: asked before anything is written ---- */
+    {
+        uint32_t ph, v = 0x4A52504Bu, w; uint8_t used[PROJ_NPHYS] = {0}; uint32_t i;
+        for (i = 0; i < PROJ_NLOG; i++) if (pj.phys[i] >= 0) used[pj.phys[i]] = 1;
+        for (ph = 0; ph < PROJ_NPHYS && used[ph]; ph++) ;
+        check(ph < PROJ_NPHYS, "(a free slot)");
+        memset(nor + phys_base(ph), 0x5A, 4096); memcpy(nor + phys_base(ph), &v, 4);
+        persist_boot(); ui.dx_seen = 0; run_ms(100);
+        check(fx_found == FX_PROJ && data_locked && ui.dx_ask == 1u && !strcmp(fx_name(), "ELIXIR'S"), "power-on with an Elixir project: the screen asks, nothing is written");
+        shot("elixir-data"); w = web_flash_writes;
+        check(proj_save(2, "NEW     ") == ST_LOCKED && web_flash_writes == w, "until then a save is refused");
+        press(B_OCTDN); check(data_locked && nor[phys_base(ph) + 9] == 0x5A, "OCT-: kept, and still nothing saved");
+        persist_boot(); ui.dx_seen = 0; run_ms(100); press(B_OCTUP); press(B_OCTUP); run_ms(400);
+        check(!data_locked && !fx_found && nor[phys_base(ph)] == 0xFF && proj_exists(0), "OCT+ twice: Elixir's erased, FMOnAcid's own there");
+    }
+    /* ---- playing ---- */
+    {
+        uint32_t i, hits = 0; double e = 0;
+        ui.track = D2; ui.mode = M_HOME; ui.force = 1; down(B_SEQ); black(0); up(B_SEQ);
+        press(B_PLAY); for (i = 0; i < 600u; i++) { uint32_t k2; web_render(BLOCK); for (k2 = 0; k2 < BLOCK; k2++) e += out_l[k2] * out_l[k2]; hits += A3_ON(D2); }
+        shot("playing"); check(e > 1.0, "the line sounds"); press(B_PLAY);
     }
     /* ---- RUMBLE: a model of Drum 1 (LXRACK's DR): the LXR kick and its rumble ---- */
     {
         uint32_t i, mx = 0, e0 = 0, e1 = 0;
         static int16_t blk[BLOCK * 2];
-        check(model_ok(0, MD_NOISE) && !model_ok(1, MD_NOISE) && !model_ok(3, MD_NOISE) && model_ok(0, MD_EN),
-              "RUMBLE: Drum 1's alone; the 303 still on Drum 1-3");
+        check(model_ok(0, MD_NOISE) && !model_ok(1, MD_NOISE) && !model_ok(3, MD_NOISE) && !model_ok(1, MD_EN),
+              "RUMBLE: Drum 1's alone; the 303 is no model any more");
         press(B_HOME);
         black(0);
         press(B_EDIT);

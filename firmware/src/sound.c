@@ -249,8 +249,7 @@ static uint32_t par_max_k(uint32_t p)
 static inline int model_ok(uint32_t vi, uint32_t md)
 {
 #if FMONACID                                         /* (FMOnAcid: the LXR's engine alone) */
-    return md == 0u || (vi <= 2u && md == MD_EN) ||  /* (.. and the 303, in ENSEMBLE's number, on Drum 1-3; ..) */
-           (vi == 0u && md == MD_NOISE);             /* (.. and RUMBLE, in NOISE's, on Drum 1: rumble.c) */
+    return md == 0u || (vi == 0u && md == MD_NOISE);   /* (.. and RUMBLE, in NOISE's, on Drum 1: rumble.c) */
 #else
     return (ELIXIR_WTABLE || md != MD_PL0 + PE_WTBL) && md != MD_PMODAL &&
            (vi <= 2u || md == 0u || md == MD_NOISE || (md >= MD_MC0 && md < NMODEL));
@@ -326,6 +325,40 @@ static int morph_excluded(uint32_t p)            /* the outputs and the modulati
            p == PAR_DPITCH || p == PAR_FX_DELAY_TYPE || p == PAR_MDIRT || p == PAR_MC_RATIO || p == PAR_MC_SRC;
 }
 
+#if FMONACID
+/* FMOnAcid: what follows a 303 on its track (volume, pan, shape, insert, sends) is the 303's own, in the edit buffer
+ * while the track is a 303; the LXR's values of it wait in a3_oth, and there a kit is loaded, kept and read (kpar).
+ * Past A3_NHEARD: what an LXR kit could still do to the track (its LFOs, velocity, choke, cross modulation, random pan,
+ * model): off on a 303. The first voice's numbers: Drum 1-3's are the next ones */
+static const uint16_t A3_POST[] = {PAR_VOL1, PAR_PAN1, PAR_DRIVE1, PAR_VOICE_DECIMATION1, PAR_BITS1, PAR_SHAPE1, PAR_TILT1,
+                                   PAR_INS1, PAR_INSA1, PAR_INSB1, PAR_INSC1, PAR_FX_SEND1, PAR_REV_SEND1, PAR_DSEND1,
+                                   PAR_AUDIO_OUT1,
+                                   PAR_AMOUNT_LFO1, PAR_L2AMT1, PAR_VELO_MOD_AMT_1, PAR_VEL_DEST_1, PAR_CHOKE1,
+                                   PAR_RND_PAN1, PAR_XSRC1, PAR_MODEL1, PAR_GATE1};
+#define A3_NHEARD 15u
+#define A3_NPOST (sizeof A3_POST / sizeof A3_POST[0])
+static uint8_t a3_oth[3][A3_NPOST];
+static __attribute__((noinline)) uint32_t a3_post(uint32_t p)   /* p on a 303 track: its A3_POST + 1 | voice << 8, 0 no */
+{
+    uint32_t i;
+    for (i = 0; i < A3_NPOST; i++)
+        if (p - A3_POST[i] < 3u)
+            return a3_on[p - A3_POST[i]] ? (i + 1u) | (p - A3_POST[i]) << 8 : 0u;
+    return 0;
+}
+static uint8_t *kpar(uint32_t p)                     /* parameter p of the kit in the edit buffer */
+{
+    uint32_t i = A3_MASK() ? a3_post(p) : 0u;
+    return i ? &a3_oth[i >> 8][(i & 255u) - 1u] : &par[p];
+}
+static int a3_mute(uint32_t p) { return A3_MASK() && (a3_post(p) & 255u) > A3_NHEARD; }   /* (the LXR's alone) */
+static int a3_keep(uint32_t p) { return A3_MASK() && a3_post(p); }   /* (morph leaves it) */
+#else
+#define kpar(p) (&par[p])
+#define a3_mute(p) 0
+#define a3_keep(p) 0
+#endif
+
 /* the value a parameter sounds with: an automation lock, else the kit's (morphed) */
 static uint32_t par_base(uint32_t p)
 {
@@ -335,7 +368,7 @@ static uint32_t par_base(uint32_t p)
             for (k = 0; k < NLANE; k++)
                 if (auto_par[t][k] == p)
                     return auto_val[t][k];
-    if (par_sound(p) && morph_amt && !morph_excluded(p))
+    if (par_sound(p) && morph_amt && !morph_excluded(p) && !a3_keep(p))
         return morph_mix(p, par[p], morph_par[kit_idx(p)], morph_amt);
     return par[p];
 }
@@ -770,9 +803,8 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         mi[vi].type = (uint8_t)(md >= MD_MC0 && md < MD_EN ? md - MD_MC0 + 1u : 0u);
         eno[vi].on = md == MD_EN;                     /* (0.25: ENSEMBLE, every voice, not counted either) */
 #if FMONACID
-        a3v_set(vi, md == MD_EN);                     /* (FMOnAcid: the 303 there) */
         if (vi == 0u)
-            rum_set(md == MD_NOISE);                  /* (.. the rumble on Drum 1) */
+            rum_set(md == MD_NOISE);                  /* (FMOnAcid: the rumble on Drum 1) */
 #endif
         nzo[vi].on = md == MD_NOISE;                  /* (1.0: NOISE, the same) */
         if (vi <= V_DRUM3) {
@@ -830,9 +862,8 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
             uint8_t v = (uint8_t)(mod ? (127u * (uint32_t)f) >> 16 : itg & 127u);
             en_knob(vi, (p - PAR_MDECAY1) / 6u, v);   /* (0.25: ENSEMBLE's) */
 #if FMONACID
-            a3v_knob(vi, (p - PAR_MDECAY1) / 6u, v);  /* (FMOnAcid: the 303's CUT RES ENV DEC ACC WAVE) */
             if (vi == 0u)
-                rum_knob((p - PAR_MDECAY1) / 6u, v);  /* (.. the rumble's RUMB LEN SPCE PTCH TONE STYL) */
+                rum_knob((p - PAR_MDECAY1) / 6u, v);  /* (FMOnAcid: the rumble's RUMB LEN SPCE PTCH TONE STYL) */
 #endif
             nz_knob(vi, (p - PAR_MDECAY1) / 6u, v);   /* (1.0: NOISE's) */
             switch ((p - PAR_MDECAY1) / 6u) {
@@ -978,6 +1009,10 @@ static void auto_step(uint32_t t, uint32_t n, const uint16_t *c, const uint8_t *
 {
     uint16_t old[LK_STEP];
     uint32_t i, j, p, on = 0;
+#if FMONACID
+    if (A3_ON(t))                                    /* (FMOnAcid: the 303's own knobs' locks) */
+        a3v_locks(t, n, c, v);
+#endif
     for (i = 0; i < LK_STEP; i++) {
         old[i] = auto_par[t][i];
         on |= old[i];
@@ -1008,6 +1043,9 @@ static void auto_clear_all(void)
     for (t = 0; t < NTRACK; t++)
         for (k = 0; k < NLANE; k++)
             auto_set(t, k, NO_AUTOMATION, 0);
+#if FMONACID
+    memset(a3_lk, 255, sizeof a3_lk);
+#endif
 }
 
 /* ------------------------------------------------- main loop -> ISR --- */
@@ -1085,30 +1123,14 @@ static RAMHOT void snd_service(void)                       /* the audio ISR, at 
 }
 
 /* the main loop's write: the edit buffer, then the sound (a sound parameter) */
-#if FMONACID
-static void a3v_dv(uint32_t vi)                      /* the knobs as they stand, to the voice (the changes alone) */
-{
-    uint32_t i;
-    for (i = 0; i < 13u; i++) {
-        uint32_t x = par[A3_DV_PAR(i, vi)];
-        if (i == 12u)
-            x = x == A3_DV_ON;
-        else if (i >= 7u)
-            x = x > (i >= 10u ? 1u : 2u) ? (i >= 10u ? 1u : 2u) : x;
-        else
-            x = x > 127u ? 127u : x;
-        if (a3_dvc[vi][i] != x) {
-            a3_dvc[vi][i] = (uint8_t)x;
-            a3_knob(&a3v[vi], A3_DF + i, x);
-            a3_tap_ev(vi, 3, (int32_t)(A3_DF + i), x, 0, 0);
-        }
-    }
-}
-#endif
 static void par_set(uint32_t p, uint32_t v)
 {
     if (p >= NPAR)
         return;
+    if (a3_mute(p)) {                                /* (FMOnAcid: a 303 track: the LXR's, waiting) */
+        *kpar(p) = (uint8_t)v;
+        return;
+    }
     par[p] = (uint8_t)v;
     if (par_sound(p))
         snd_post(p);

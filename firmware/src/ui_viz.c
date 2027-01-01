@@ -775,7 +775,7 @@ static void viz_model(void)
     vz_panel(over ? "" : m ? (m <= 3u ? "RINGS RESONATOR" : m == MD_NOISE ? (FMONACID ? "KICK + RUMBLE" : "NOISE SOURCE") : m == MD_CLOUD ? "GRANULAR"
                               : !ELIXIR_PARTICLE && m == MD_RAIN ? "RESONATOR"
                               : m <= 19u ? "PLAITS ENGINE"
-                              : m == MD_EN ? (FMONACID ? "303 BASS LINE" : "ENSEMBLE OSCILLATOR") : "MICROSOUND")
+                              : m == MD_EN ? "ENSEMBLE OSCILLATOR" : "MICROSOUND")
                            : "LXR-02 VOICE");
     if (over)
         cv_text_fit(VX0, VZ_Y + 4, &AF_S, model_cap == 1u ? "1 MODEL ON ONE CORE: PLAYS AS LXR"
@@ -1589,11 +1589,26 @@ static void sound_viz_sect(void)
         return;
     }
     switch (ui.sect) {
-    case S_MODEL: viz_model(); break;
+    case S_MODEL:
+#if FMONACID
+        if (A3_ON(ui.track)) {                       /* (FMOnAcid: the 303's SOUND page: its wave) */
+            int32_t i, sq3 = a3_kn[ui.track][A3K_WAVE];
+            vz_panel("TB-303");
+            for (i = 0; i < 208; i++) {
+                int32_t ph = i % 52, y = sq3 ? (ph < 26 ? VY0 + 8 : VY1 - 6) : VY1 - 6 - ph * (VY1 - VY0 - 14) / 52;
+                cv_rect(16 + i, y, 1, 2, T_THEME);
+                if (ph == 51 || (sq3 && ph == 25))
+                    cv_rect(16 + i, VY0 + 8, 1, VY1 - VY0 - 12, T_THEME);
+            }
+            break;
+        }
+#endif
+        viz_model();
+        break;
     case S_OSC: viz_osc(); break;
     case S_FM:
     case S_CLICK:
-        if (a3_dv_sect(ui.track, ui.sect)) {         /* (FMOnAcid: dEVILish's pages: its name, what it is) */
+        if (A3_ON(ui.track)) {         /* (FMOnAcid: dEVILish's pages: its name, what it is) */
             vz_panel("DEVIL FISH MODS");
             cv_text(VX0, VZ_Y + 22, &AF_M, "dEVILish", T_THEME);
             cv_text(VX0, VZ_Y + 48, &AF_S, "inside the 303's voice;", T_TEXT);

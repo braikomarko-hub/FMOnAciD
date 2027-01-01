@@ -88,6 +88,7 @@ static uint32_t load_clock(void);       /* 17a: audio.c; dsp.c LOAD_MARK */
 static uint32_t ui_track(void);
 static uint32_t ui_pattern(void);
 #include "seq.c"
+#include "acid303_mach.c"
 #include "perform.c"
 #include "params.c"
 #include "midi.c"

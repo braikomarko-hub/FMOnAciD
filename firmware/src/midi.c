@@ -231,6 +231,10 @@ static void midi_param(uint32_t p, uint32_t v)
         midi_cc_par = (uint16_t)(p + 1u);
         return;
     }
+    if (a3_mute(p)) {                                /* (FMOnAcid: a 303 track: the LXR's, waiting) */
+        *kpar(p) = (uint8_t)v;
+        return;
+    }
     par[p] = (uint8_t)v;
     if (p >= PAR_AUDIO_OUT1 && p <= PAR_AUDIO_OUT6 && v >= 6u) {   /* the LXR's Out = FX BUS: FX SEND 127 */
         out_migrate(&par[PAR_AUDIO_OUT1], &par[PAR_FX_SEND1]);

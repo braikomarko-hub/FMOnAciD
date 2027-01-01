@@ -364,7 +364,7 @@ static void wd_snap(void)                            /* the voices as they are: 
 {
     uint32_t i;
     for (i = 0; i < KIT_LEN; i++) {
-        wd_home[i] = par[kit_par(i)];
+        wd_home[i] = *kpar(kit_par(i));
         wd_mhome[i] = morph_par[i];
     }
     wd.home_loads = kit_loads;
@@ -508,7 +508,7 @@ static void wd_pick(uint32_t i)
         for (k = 1; k <= NTRACK && bt >= NTRACK; k++) {
             t = (wd.lastt + k) % NTRACK;
             g = wd.mz[wd.mzn & 1u];
-            if (((wd.tracks >> t) & 1u) && wd_can(t, g)) {
+            if (((WD_TRK >> t) & 1u) && wd_can(t, g)) {
                 bt = t;
                 bg = g;
                 wd.lastt = (uint8_t)t;
@@ -519,7 +519,7 @@ static void wd_pick(uint32_t i)
     }
     for (t = 0; t < NTRACK && heat; t++) {
         uint32_t busy = 0;
-        if (!((wd.tracks >> t) & 1u))
+        if (!((WD_TRK >> t) & 1u))
             continue;
         for (k = 0; k < NTHREAD; k++)
             busy |= k != i && wd.th[k].on && wd.th[k].t == t;
@@ -630,11 +630,11 @@ static void wd_targets(void)                         /* each track's DENSITY for
     uint32_t i, n = 0, r = 0;
     wd.wantmute = 0;
     for (i = 0; i < NTRACK; i++)
-        n += ((wd.tracks >> WD_ORDER[i]) & 1u) && !wd_backbone(WD_ORDER[i]);
+        n += ((WD_TRK >> WD_ORDER[i]) & 1u) && !wd_backbone(WD_ORDER[i]);
     for (i = 0; i < NTRACK; i++) {
         uint32_t t = WD_ORDER[i];
         int32_t x;
-        if (!((wd.tracks >> t) & 1u) || !(wd.mask & SC_HITS)) {
+        if (!((WD_TRK >> t) & 1u) || !(wd.mask & SC_HITS)) {
             wd.dt[t] = 0;
             continue;
         }
@@ -738,7 +738,7 @@ static void wd_count_home(void)                      /* the hits the rhythm hold
  * WIZARD, THE ROSARY, THE TURNING WHEEL */
 static uint32_t wd_rtracks(void)
 {
-    uint32_t m = wd.tracks, t;
+    uint32_t m = WD_TRK, t;
     if (!(wd_qfl() & (QF_FREE | QF_WHEEL)))
         m &= ~0x09u;
     for (t = 0; t < NTRACK; t++)
@@ -1366,7 +1366,7 @@ static void wd_swap_start(void)
 {
     uint32_t t = 1u + wd_rnd(NTRACK - 1u), v = track_voice(t), ok = sp_eng_ok(v), md = par[PAR_MODEL1 + v], n = 0;
     uint8_t m[4];
-    if (!(wd.mask & SC_OSC) || wd.ms_t || !((wd.tracks >> t) & 1u) || wd_rnd(2) || v >= 6u)
+    if (!(wd.mask & SC_OSC) || wd.ms_t || !((WD_TRK >> t) & 1u) || wd_rnd(2) || v >= 6u)
         return;
     if ((ok & SE_LXR) && md)
         m[n++] = MD_LXR;
@@ -1518,7 +1518,7 @@ static void wd_drift_start(void)                     /* a chapter: 1-2 of the co
         return;
     for (i = 0; i < NTRACK; i++) {
         uint32_t t = WD_ORDER[i];
-        if ((wd.tracks >> t & 1u) && !wd_backbone(t) && sq.tstr[t] == TSTR_ONE && !(sq.thome >> t & 1u))
+        if ((WD_TRK >> t & 1u) && !wd_backbone(t) && sq.tstr[t] == TSTR_ONE && !(sq.thome >> t & 1u))
             c[k++] = (uint8_t)t;
     }
     pk = 24u + wd.k[WV_STRIDE] * 168u / 127u;       /* (the most it drifts: a 16th .. 2 beats, at the middle) */
@@ -1569,7 +1569,7 @@ static uint32_t wd_cy_voices(void)                   /* the voices of the tracks
 {
     uint32_t t, m = 0;
     for (t = 0; t < NTRACK; t++)
-        if (wd.tracks >> t & 1u)
+        if (WD_TRK >> t & 1u)
             m |= 1u << track_voice(t);
     return m & ((1u << NVOICE) - 1u);
 }

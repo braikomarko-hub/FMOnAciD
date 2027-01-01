@@ -985,7 +985,7 @@ static void main_set(pattern_t *p, uint32_t t, uint32_t s, int on)
     else {
         p->main[t][s >> 4] &= (uint16_t)~(1u << (s & 15u));
 #if FMONACID
-        p->lhi[t][s] &= (uint8_t)~0x13u;             /* (a step off has no accent, slide or tie: none left for the
+        p->lhi[t][s] &= (uint8_t)~0x13u;             /* (a step off has no accent or slide: none left for the
                                                       * step that is put there next, by whatever puts it) */
 #endif
     }
@@ -1539,23 +1539,20 @@ static const uint16_t TRACK_DECAY[NTRACK] = {PAR_VELOD1, PAR_VELOD2, PAR_VELOD3,
 static void bounce_start(uint32_t t, uint32_t r, uint32_t s, uint32_t vel, uint32_t note, uint32_t occ);
 static uint32_t seq_rand(void);
 #if FMONACID
-/* FMOnAcid: a step of a 303 track, as the T-8's bass: a note (accented or not), a slide into the next step, a tie.
- * lhi's spare bits: A3L_ACC, A3L_SLD, A3L_TIE.  A note's gate ends 14 ticks (3.5 / 6 of a step) in; with SLIDE it
- * stays open and the next step's note slides there (sq.tie); a TIE step holds the note that is sounding.  A note
- * held for a step that then does not play (off, its chance, its condition, a mute) ends 14 ticks into that step.
+/* FMOnAcid: a step of a 303 track: a note, accented or not, and a slide into the next step (lhi's spare bits: A3L_ACC,
+ * A3L_SLD).  A note's gate ends 14 ticks (3.5 / 6 of a step) in; with SLIDE it stays open and the next step's note
+ * slides there (sq.tie): on the same note, a held one.  A note held for a step that then does not play (off, its
+ * chance, its condition, a mute) ends 14 ticks into that step.  An accent is the START's: none on a note slid into.
  * No ghosts, ratchets, bounces, melody, links, Length. */
 static void a3_step_hit(uint32_t t, const pattern_t *p, uint32_t s)
 {
     uint8_t b = (uint8_t)(1u << t);
     uint32_t f = p->lhi[t][s], vel = p->step[t][s].volume & STEP_VOLUME_MASK, note = snote(p, t, s);
-    uint32_t len = p->len[t] ? p->len[t] : 16u, nx = (s + 1u) % len, ticks = 14u, l;
+    uint32_t ticks = 14u, l;
     if (!main_on(p, t, s))
         return;
     sq.last_on |= 1u << t;
-    if (f & A3L_TIE) {
-        if (!sq.glen[t])                             /* (nothing sounding: a tie on silence is a rest) */
-            return;
-    } else if ((sq.tie & b) && sq.glen[t]) {         /* slid into */
+    if ((sq.tie & b) && sq.glen[t]) {         /* slid into */
         sq.lnote[t] = (uint8_t)note;
         seq_legato(t, p, s, vel ? vel : 1u, note);
     } else {
@@ -1569,8 +1566,6 @@ static void a3_step_hit(uint32_t t, const pattern_t *p, uint32_t s)
         ticks += 24u;
     } else {
         sq.tie &= (uint8_t)~b;
-        if (main_on(p, t, nx) && (p->lhi[t][nx] & A3L_TIE))   /* (the next step ties: held into it) */
-            ticks += 24u;
     }
     sq.gmidi |= b;
     l = trk_scale(t, ticks * trk_ticks(t) / 24u);
@@ -3082,7 +3077,7 @@ static void seq_add_note(uint32_t t, uint32_t vel, uint32_t note)
     }
     p->step[t][q].note = note_keep(t, note);       /* (0.23-t7: as BASE plays it back) */
 #if FMONACID
-    p->lhi[t][q] &= (uint8_t)~(A3L_ACC | A3L_SLD | A3L_TIE);   /* (a step born again: no accent, slide or tie) */
+    p->lhi[t][q] &= (uint8_t)~(A3L_ACC | A3L_SLD);   /* (a step born again: no accent or slide) */
 #endif
     p->step[t][q].volume = (uint8_t)(vel | STEP_ACTIVE_MASK);
     p->step[t][q].prob = (uint8_t)((p->step[t][q].prob & ~PROB_MASK) | 100u);   /* (19b: its length kept) */

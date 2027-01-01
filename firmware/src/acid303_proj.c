@@ -1,0 +1,47 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* FMOnAcid: the 303s in a project (in project.c). Code written by Claude (Anthropic) for Marko Brajkovic. */
+#if FMONACID
+/* the project's part of it (K303, after KTS1): its version, then each 303 voice's: on, its knobs, the other machine's mix */
+static __attribute__((noinline)) void a3_write(uint8_t *k)   /* (k: a kit's room, the caller's) */
+{
+    uint32_t vi, i, sh = pat_voices(&pat[sq.active]) != PV_FREE;
+    if (sh)                                          /* (37: what the edit buffer of the project holds: the shared) */
+        kit_get_row(KIT_SHARED, k);
+    pw_bytes("K303", 4);
+    pw_byte(1);                                      /* (its version) */
+    pw_byte(3);
+    pw_byte(A3K_N);
+    pw_byte(A3_NPOST);
+    for (vi = 0; vi < 3u; vi++) {
+        pw_byte(a3_on[vi]);
+        pw_bytes(a3_kn[vi], A3K_N);
+        for (i = 0; i < A3_NPOST; i++)
+            pw_byte(sh && a3_on[vi] ? k[kit_idx(A3_POST[i] + vi)] : a3_oth[vi][i]);
+    }
+}
+static __attribute__((noinline)) void a3_read(void)  /* (past its tag) */
+{
+    uint32_t nv, nk, np, vi, i, x;
+    (void)pr_byte();
+    nv = pr_byte();
+    nk = pr_byte();
+    np = pr_byte();
+    for (vi = 0; vi < nv && !pr.err; vi++) {
+        uint32_t on = pr_byte();
+        for (i = 0; i < nk; i++) {
+            x = pr_byte();
+            if (vi < 3u && i < A3K_N)
+                a3_kn[vi][i] = (uint8_t)(x > A3K_MAX[i] ? A3K_MAX[i] : x);
+        }
+        for (i = 0; i < np; i++) {
+            x = pr_byte();
+            if (vi < 3u && i < A3_NPOST) {
+                uint32_t m = A3_POST[i] < NUM_PARAMS ? par_max(A3_POST[i] + vi) : par_max_k(A3_POST[i] + vi);
+                a3_oth[vi][i] = (uint8_t)(x > m ? m : x);
+            }
+        }
+        if (vi < 3u && on)
+            a3v_set(vi, 1);
+    }
+}
+#endif

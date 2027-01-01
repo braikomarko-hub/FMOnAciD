@@ -127,6 +127,7 @@ static void lcd_sync(void) {}
 static uint32_t ui_track(void);
 static uint32_t ui_pattern(void);
 #include "../../firmware/src/seq.c"
+#include "../../firmware/src/acid303_mach.c"
 #include "../../firmware/src/perform.c"
 #include "../../firmware/src/params.c"
 #include "../../firmware/src/midi.c"
