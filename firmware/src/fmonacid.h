@@ -8,7 +8,7 @@
 #ifndef FMONACID
 #define FMONACID 1
 #endif
-#define FMONACID_VERSION "0.3"                       /* its own version; its package identity is FM-1_303XXYYZZ
+#define FMONACID_VERSION "0.3.1"                       /* its own version; its package identity is FM-1_303XXYYZZ
                                                       * (tools/build.py), not Elixir's FM-1_359.. */
 #if FMONACID
 #define MDL_T(vi) 0u                                 /* a Rings or Plaits model playing on D1-D3 */
@@ -16,10 +16,12 @@
 #define EN_ON(vi) 0                                  /* ENSEMBLE */
 #define NZ_ON(vi) 0                                  /* NOISE */
 #define A3_ON(vi) ((vi) <= 2u && a3_on[vi])          /* the track is a 303 (acid303_voice.c) */
+#define RK_LIVE (rum_on)                             /* the rumble sounds (rumble.c) */
 #define A3_MASK() ((uint32_t)a3_on[0] | (uint32_t)a3_on[1] << 1 | (uint32_t)a3_on[2] << 2)   /* the 303 tracks */
 #else
 #define A3_ON(vi) 0
 #define A3_MASK() 0u
+#define RK_LIVE 0
 #define MDL_T(vi) (mdl[vi].type)
 #define MI_T(vi)  (mi[vi].type)
 #define EN_ON(vi) (eno[vi].on)

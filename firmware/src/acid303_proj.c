@@ -44,4 +44,40 @@ static __attribute__((noinline)) void a3_read(void)  /* (past its tag) */
             a3v_set(vi, 1);
     }
 }
+/* the rumble's (KRUM, after K303): its version, how many, the knobs, AUTO's groove */
+static void rk_write(void)
+{
+    pw_bytes("KRUM", 4);
+    pw_byte(1);
+    pw_byte(RK_N);
+    pw_bytes(rk, RK_N);
+    pw_byte(rum_auto);
+}
+static void rk_read(void)                            /* (past its tag) */
+{
+    uint32_t n, i, x;
+    (void)pr_byte();
+    n = pr_byte();
+    for (i = 0; i < n; i++) {
+        x = pr_byte();
+        if (i < RK_N)
+            rk[i] = (uint8_t)(x > RK_MAX[i] ? RK_MAX[i] : x);
+    }
+    x = pr_byte();
+    rum_auto = (uint8_t)(x < 6u ? x : 0u);
+}
+/* a project of 0.3: the rumble was Drum 1's model, its six knobs the model's */
+static void rk_old(void)
+{
+    static const uint8_t K[5] = {RK_RUMB, RK_LEN, RK_SPCE, RK_PTCH, RK_TONE};
+    const uint8_t *m = a3_on[0] ? &a3_oth[0][A3_NPOST - 2u] : &par[PAR_MODEL1];   /* (A3_POST: PAR_MODEL1) */
+    uint32_t i;
+    if (*m == MD_NOISE) {
+        for (i = 0; i < 5u; i++)
+            rk[K[i]] = (uint8_t)(par[PAR_MDECAY1 + 6u * i] & 127u);
+        rk[RK_STYL] = (uint8_t)((par[PAR_MDECAY1 + 30u] & 127u) * 9u / 128u);
+        rk[RK_ON] = 1;
+    }
+    rk_kit();
+}
 #endif

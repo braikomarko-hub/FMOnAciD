@@ -249,7 +249,8 @@ static uint32_t par_max_k(uint32_t p)
 static inline int model_ok(uint32_t vi, uint32_t md)
 {
 #if FMONACID                                         /* (FMOnAcid: the LXR's engine alone) */
-    return md == 0u || (vi == 0u && md == MD_NOISE);   /* (.. and RUMBLE, in NOISE's, on Drum 1: rumble.c) */
+    (void)vi;
+    return md == 0u;                                 /* (the rumble on Drum 1 is no model: rumble.c rk) */
 #else
     return (ELIXIR_WTABLE || md != MD_PL0 + PE_WTBL) && md != MD_PMODAL &&
            (vi <= 2u || md == 0u || md == MD_NOISE || (md >= MD_MC0 && md < NMODEL));
@@ -360,7 +361,7 @@ static int a3_keep(uint32_t p) { return A3_MASK() && a3_post(p); }   /* (morph l
 #endif
 
 /* the value a parameter sounds with: an automation lock, else the kit's (morphed) */
-static uint32_t par_base(uint32_t p)
+static uint32_t par_kit(uint32_t p)
 {
     uint32_t t, k;
     if (p < NPAR && auto_lk[p >> 5] & 1u << (p & 31u))    /* (0.15: a lock's, found without the search at every other) */
@@ -372,6 +373,38 @@ static uint32_t par_base(uint32_t p)
         return morph_mix(p, par[p], morph_par[kit_idx(p)], morph_amt);
     return par[p];
 }
+#if FMONACID
+/* FMOnAcid: the rumble on: Drum 1's knobs of LXRACK's over the kit's value v of p (RK_KICK's parameters; TUNE in
+ * semitones, its second oscillator too; DEC no longer than 120, as there), CHOK its choke group */
+static const uint16_t RK_KICK[9][2] = {{PAR_COARSE1, RK_TUNE}, {PAR_FM_FREQ1, RK_TUNE}, {PAR_VELOD1, RK_DEC},
+                                       {PAR_MOD_EG1, RK_PDEC}, {PAR_FILTER_FREQ_1, RK_CUT}, {PAR_RESO_1, RK_RES},
+                                       {PAR_DRIVE1, RK_DRIV}, {PAR_TRANS1_VOL, RK_CLCK}, {PAR_CHOKE1, RK_CHOK}};
+static __attribute__((noinline)) uint32_t rk_over(uint32_t p, uint32_t v)
+{
+    uint32_t i, k, x;
+    for (i = 0; i < 9u && RK_KICK[i][0] != p; i++)
+        ;
+    if (i == 9u)
+        return v;
+    k = RK_KICK[i][1];
+    x = rk_x(k);
+    if (k == RK_CHOK)
+        return x;
+    if (k == RK_TUNE)
+        return v + x < 64u ? 0u : v + x - 64u > 127u ? 127u : v + x - 64u;
+    x = rk_knob(x, v > 127u ? 127u : v);
+    return k == RK_DEC && v < 120u && x > 120u ? 120u : x;
+}
+static uint32_t par_base(uint32_t p)
+{
+    uint32_t v = par_kit(p);
+    if (rum_on && !(p < NPAR && auto_lk[p >> 5] & 1u << (p & 31u)))   /* (a lock of the LXR's own knob: as it is) */
+        v = rk_over(p, v);
+    return v;
+}
+#else
+#define par_base par_kit
+#endif
 
 /* ------------------------------------------------------------------ apply --- */
 static const uint8_t COARSE_P[NVOICE] = {PAR_COARSE1, PAR_COARSE2, PAR_COARSE3, PAR_COARSE4, PAR_COARSE5, PAR_COARSE6};
@@ -802,10 +835,6 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         uint32_t vi = p - PAR_MODEL1, md = model_pick(vi, pick(itg < NMODEL ? itg : 0u, (uint32_t)f, mod, NMODEL));
         mi[vi].type = (uint8_t)(md >= MD_MC0 && md < MD_EN ? md - MD_MC0 + 1u : 0u);
         eno[vi].on = md == MD_EN;                     /* (0.25: ENSEMBLE, every voice, not counted either) */
-#if FMONACID
-        if (vi == 0u)
-            rum_set(md == MD_NOISE);                  /* (FMOnAcid: the rumble on Drum 1) */
-#endif
         nzo[vi].on = md == MD_NOISE;                  /* (1.0: NOISE, the same) */
         if (vi <= V_DRUM3) {
             mdl[vi].want = (uint8_t)(model_counted(md) || model_light(md) ? md : 0u);   /* (MICRO isn't one of
@@ -861,10 +890,6 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
             micro_t *u = &mi[vi];
             uint8_t v = (uint8_t)(mod ? (127u * (uint32_t)f) >> 16 : itg & 127u);
             en_knob(vi, (p - PAR_MDECAY1) / 6u, v);   /* (0.25: ENSEMBLE's) */
-#if FMONACID
-            if (vi == 0u)
-                rum_knob((p - PAR_MDECAY1) / 6u, v);  /* (FMOnAcid: the rumble's RUMB LEN SPCE PTCH TONE STYL) */
-#endif
             nz_knob(vi, (p - PAR_MDECAY1) / 6u, v);   /* (1.0: NOISE's) */
             switch ((p - PAR_MDECAY1) / 6u) {
             case 0: u->len = v; break;
@@ -1005,6 +1030,22 @@ static void auto_set(uint32_t track, uint32_t lane, uint32_t dest, uint32_t val)
 }
 /* 1.4: a triggered step's n locks (codes, values) into track t's lanes 0 .. LK_STEP - 1 at once; what the lanes held
  * and this step doesn't goes back to its value */
+#if FMONACID
+/* a step's locks of the rumble's knobs (n of them, codes c, values v): these, no other */
+static __attribute__((noinline)) void rk_locks(uint32_t n, const uint16_t *c, const uint8_t *v)
+{
+    uint8_t o[RK_N];
+    uint32_t i;
+    memcpy(o, rk_lk, RK_N);
+    memset(rk_lk, 255, RK_N);
+    for (i = 0; i < n; i++)
+        if (c[i] > RK_LK && c[i] < RK_LK + RK_N)     /* (Model itself: none) */
+            rk_lk[c[i] - RK_LK] = v[i] > RK_MAX[c[i] - RK_LK] ? RK_MAX[c[i] - RK_LK] : v[i];
+    for (i = 0; i < 9u; i++)
+        if (o[RK_KICK[i][1]] != rk_lk[RK_KICK[i][1]])
+            snd_refresh(RK_KICK[i][0]);
+}
+#endif
 static void auto_step(uint32_t t, uint32_t n, const uint16_t *c, const uint8_t *v)
 {
     uint16_t old[LK_STEP];
@@ -1012,6 +1053,8 @@ static void auto_step(uint32_t t, uint32_t n, const uint16_t *c, const uint8_t *
 #if FMONACID
     if (A3_ON(t))                                    /* (FMOnAcid: the 303's own knobs' locks) */
         a3v_locks(t, n, c, v);
+    else if (!t && rum_on)                           /* (.. the rumble's) */
+        rk_locks(n, c, v);
 #endif
     for (i = 0; i < LK_STEP; i++) {
         old[i] = auto_par[t][i];
@@ -1045,6 +1088,7 @@ static void auto_clear_all(void)
             auto_set(t, k, NO_AUTOMATION, 0);
 #if FMONACID
     memset(a3_lk, 255, sizeof a3_lk);
+    rk_locks(0, 0, 0);
 #endif
 }
 

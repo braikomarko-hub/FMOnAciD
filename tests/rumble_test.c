@@ -16,11 +16,18 @@ int main(int argc, char **argv)
     short b[64];
     if (!o)
         return 2;
+    for (i = 0; i < RK_N; i++)
+        rk_lk[i] = 255;
     rum_set(1);
     for (n = 0; n < RT_BLOCKS; n++) {
         rt_block(n, b, &hit, &seg);
-        for (i = 0; i < 6u; i++)
-            rum_knob(i, RT_K[seg][i]);
+        for (i = 0; i < 5u; i++)
+            rk[RK_RUMB + i] = RT_K[seg][i];
+        rk[RK_RING] = RT_X[seg][0];
+        rk[RK_DUCK] = RT_X[seg][1];
+        rk[RK_STYL] = RT_X[seg][2];
+        rk[RK_DEC] = RT_X[seg][3];
+        rum_auto = (uint8_t)(seg % 6u);
         rum_tempo = RT_BPM[seg] * 24u;
         if (hit)
             rum_trigger(31u + seg);

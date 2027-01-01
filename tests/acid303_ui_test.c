@@ -82,6 +82,7 @@ static int postsame(const uint8_t *p)
     return 1;
 }
 
+static const uint8_t rum_slapper[247] = {3,5,2,1,0,40,0,0,32,126,54,62,35,42,55,0,58,65,59,0,3,0,0,2,4,0,0,127,102,109,87,63,54,78,104,88,91,17,88,127,72,83,114,0,103,0,91,0,97,0,46,0,21,0,2,11,25,19,17,0,17,68,53,28,48,18,2,3,2,0,66,123,54,20,112,0,127,32,2,29,3,23,17,32,105,18,0,0,117,113,99,108,94,86,66,60,69,41,0,63,62,62,23,59,58,40,0,87,127,127,127,127,127,104,127,16,21,28,9,33,8,67,23,102,45,0,127,0,65,51,97,46,55,111,1,0,0,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,7,0,0,7,0,5,1,1,1,4,4,1,22,5,3,135,40,36,1,0,0,4,1,1,0,0,2,0,4,10,0,101,0,0,0,0,0,0,0,0,1,1,127,0,0,0,0,18,1,3,0,0,0,3,103,33,0,0,0,114,0,6,0,0,6,6,0,0,0,0,0,0,0,108,0,0,0,0,0,2,0,84,0,55,0,0,0,0,0,0,0,0};   /* LXRACK's Slapper (modules/lxr/tables.h) */
 int main(int argc, char **argv)
 {
     uint16_t pp[4];
@@ -393,65 +394,100 @@ int main(int argc, char **argv)
         press(B_PLAY); for (i = 0; i < 600u; i++) { uint32_t k2; web_render(BLOCK); for (k2 = 0; k2 < BLOCK; k2++) e += out_l[k2] * out_l[k2]; hits += A3_ON(D2); }
         shot("playing"); check(e > 1.0, "the line sounds"); press(B_PLAY);
     }
-    /* ---- RUMBLE: a model of Drum 1 (LXRACK's DR): the LXR kick and its rumble ---- */
+    /* ---- RUMBLE on Drum 1: LXRACK's three windows, its own block ---- */
     {
-        uint32_t i, mx = 0, e0 = 0, e1 = 0;
-        static int16_t blk[BLOCK * 2];
-        check(model_ok(0, MD_NOISE) && !model_ok(1, MD_NOISE) && !model_ok(3, MD_NOISE) && !model_ok(1, MD_EN),
-              "RUMBLE: Drum 1's alone; the 303 is no model any more");
-        press(B_HOME);
-        black(0);
-        press(B_EDIT);
-        for (i = 0; i < 12u && ui.sect != S_MODEL; i++)
-            press(B_EDIT);
-        check(ui.mode == M_SOUND && ui.sect == S_MODEL && ui.track == 0, "(Drum 1's MODEL page)");
-        page_params(pp);
-        check(pp[0] == PAR_MODEL1, "(KNOB 1: the model)");
-        par_set(PAR_MDECAY1, 3); par_set(PAR_MDECAY1 + 18u, 99);
-        vp_set(PAR_MODEL1, MD_NOISE);
-        run_ms(60);
-        check(par[PAR_MODEL1] == MD_NOISE && rum_on && par[PAR_MDECAY1] == 64u && par[PAR_MDECAY1 + 18u] == 64u && par[PAR_MDECAY1 + 30u] == 0u,
-              "the model turned to RUMBLE: on, its knobs at the middle, the style WASH");
-        check(rum_kn[K_RUMB] == 64u && rum_kn[K_PTCH] == 64u && rum_kn[K_STYL] == WASH + 1, "the rumble has them");
-        check(!lxr_unheard(0) && sect_half_used(0, S_OSC, 0) && sect_half_used(0, S_FILTER, 0), "Drum 1's LXR pages stay: it is the LXR's kick");
-        page_params(pp);
-        check(pp[1] == PAR_MDECAY1 && pp[2] == PAR_MDECAY1 + 6u, "the MODEL page: RUMB, LEN ..");
-        ui.force = 1; run_ms(100);
-        shot("rumble");
-        par_set(PAR_MDECAY1 + 30u, 127);
-        run_ms(40);
-        check(rum_kn[K_STYL] == SWEL + 1, "STYL at the top: SWEL");
-        par_set(PAR_MDECAY1 + 30u, 20);              /* ROLL */
-        run_ms(40);
-        /* a kick, then silence where the kick alone has ended: with RUMBLE on something still sounds */
-        seq_clear_track(0, P);
-        voice_trigger(0, 127, SEQ_DEFAULT_NOTE);
-        for (i = 0; i < 44100u / BLOCK; i++) {
-            uint32_t k;
-            web_render(BLOCK);
-            for (k = 0; k < BLOCK; k++) {
-                int32_t a = (int32_t)((out_l[k] < 0 ? -out_l[k] : out_l[k]) * 32768.0f);
-                if (i >= 44100u / BLOCK / 4u && i < 44100u / BLOCK / 2u)
-                    e1 += (uint32_t)a;
-            }
+        uint8_t l[NSPG][2], r0[RK_N]; uint32_t i, k, f, bad = 0, seen[RK_N] = {0}, e0 = 0, e1 = 0;
+#define VA(p) (card_value(nm, 20, p, vp_get(p)), nm)
+        char nm[24];
+        proj_new(); run_ms(30); ui.mode = M_HOME; ui.track = 0; ui.perf = 0; ui.kplay = 0;
+        press(B_EDIT); for (i = 0; i < 12u && ui.sect != S_MODEL; i++) press(B_EDIT);
+        page_params(pp); check(pp[0] == VP_RK && pp[1] == VP_NONE && !rum_on && !strcmp(VA(pp[0]), "LXR"), "Drum 1's MODEL: LXR, no rumble");
+        slow(EN_K1, 1); check(rum_on && rk[RK_ON] && par[PAR_MODEL1] == 0u, "KNOB 1: RUMBLE on, the kit's model untouched");
+        for (i = 0; i < 5u; i++) {
+            page_params(pp); ui.force = 1; run_ms(60); shot("rumble");
+            for (k = 0; k < 4u; k++) if (pp[k] >= VP_RK && pp[k] <= VP_RK_LAST) seen[pp[k] - VP_RK]++;
+            if (i < 4u) turn(EN_SELECT, 1);
         }
-        check(rumb.alive || rumb.ncap >= CAPN, "a hit: the rumble captured the kick");
-        vp_set(PAR_MODEL1, 0);
-        run_ms(500);
-        check(!rum_on, "the model back to LXR: the rumble off");
-        voice_trigger(0, 127, SEQ_DEFAULT_NOTE);
-        for (i = 0; i < 44100u / BLOCK; i++) {
-            uint32_t k;
-            web_render(BLOCK);
-            for (k = 0; k < BLOCK; k++) {
-                int32_t a = (int32_t)((out_l[k] < 0 ? -out_l[k] : out_l[k]) * 32768.0f);
-                if (i >= 44100u / BLOCK / 4u && i < 44100u / BLOCK / 2u)
-                    e0 += (uint32_t)a;
+        for (i = 0; i < RK_N; i++) bad += seen[i] != 1u;
+        check(!bad && ui.sect == S_MODEL && ui.half == 4u, "its five pages: each of LXRACK's knobs, once");
+        turn(EN_SELECT, 1); check(ui.sect == S_OSC, "SELECT on: the kick's own pages"); turn(EN_SELECT, -5); check(ui.sect == S_MODEL && !ui.half, "and back");
+        {
+            static const char *const SN[10] = {"WASH", "ROLL", "LIMP", "TRIP", "REV", "FAST", "OFFB", "SUB", "SWEL", "AUTO"};
+            static const uint8_t E[10] = {WASH + 1, ROLL + 1, LIMP + 1, TRIP + 1, REV + 1, FAST + 1, OFFB + 1, SUB + 1, SWEL + 1, 0};
+            page_params(pp); bad = 0;
+            for (i = 0; i < 10u; i++) { voice_trigger(0, 100, 60); run_ms(10); bad += strcmp(VA(pp[1]), SN[i]) != 0 || rum_kn[K_STYL] != E[i]; slow(EN_K2, 1); }
+            check(!bad, "STYL: one click, one style: nine and AUTO"); slow(EN_K2, -3); check(!strcmp(VA(pp[1]), "OFFB"), "(OFFB)");
+        }
+        for (i = 2; i < RK_N; i++) vp_set(VP_RK + i, i == RK_CHOK ? 2u : 40u + 5u * i);
+        memcpy(r0, rk, RK_N); run_ms(20);
+        bad = 0; for (f = 0; f < FACTORY_NKITS; f++) { kit_factory_load(f); run_ms(3); bad += !rum_on || memcmp(rk, r0, RK_N) != 0; }
+        check(!bad, "every factory kit loaded: the rumble on, its knobs as they stood");
+        kit_save_ram(5, 0); kit_load_ram(5); kit_load_morph(6); kit_set_morph(255); run_ms(40); kit_set_morph(0);
+        pat_set_voices(&pat[1], PV_KIT, 5); seq_set_next_pattern(1); run_ms(60); seq_set_next_pattern(0); run_ms(60);
+        check(rum_on && !memcmp(rk, r0, RK_N), "a kit of one's own, a morph, a pattern's kit: the same"); pat_set_voices(&pat[1], PV_FREE, 0);
+        bad = 0; for (i = 0; i < 200u; i++) { sp.tracks = 127; sp.sel = (uint8_t)(i % NSPELL); sp_cast(i * 2654435761u + 1u); run_ms(2); bad += !rum_on || memcmp(rk, r0, RK_N) != 0; }
+        check(!bad, "200 spells: the same");
+        /* the kick's knobs, over the kit's */
+        kit_factory_load(14); for (i = RK_TUNE; i < RK_CHOK; i++) rk[i] = 64; rk[RK_CHOK] = 0; rk_sync(); run_ms(20);
+        bad = 0; for (i = 0; i < 8u; i++) bad += par_base(RK_KICK[i][0]) != par[RK_KICK[i][0]];
+        check(!bad, "TUNE .. CLCK at 64: the kit's kick, every value");
+        {
+            uint32_t d, v; static uint8_t was[NPAR]; bad = 0; memcpy(was, par, NPAR);
+            for (d = 0; d < 128u; d++) for (v = 0; v < 128u; v++) {   /* lxctl.c knob() */
+                uint32_t w = v << 8, x = w <= 0x4000u ? (d * w) >> 6 : w >= 0x7f00u ? 127u << 8 : (d << 8) + (((127u - d) * (w - 0x4000u) * 65u) >> 12);
+                bad += rk_knob(v, d) != x >> 8; }
+            check(!bad, "the knobs' curve: LXRACK's, 16384 pairs");
+            vp_set(VP_RK + RK_TUNE, 67); vp_set(VP_RK + RK_CUT, 127); vp_set(VP_RK + RK_CHOK, 3); run_ms(20);
+            check(par_base(PAR_COARSE1) == par[PAR_COARSE1] + 3u && (vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1] + 3u && par_base(PAR_FILTER_FREQ_1) == 127u && vc[0].choke_grp == 3u && !memcmp(was, par, NPAR),
+                  "TUNE +3, CUT, CHOK: in the voice; the kit's values as they were");
+            kit_factory_load(20); run_ms(20); check((vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1] + 3u, "another kit: its kick, 3 semitones up too");
+            vp_set(VP_RK, 0); run_ms(20); check(!rum_on && (vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1], "Model on LXR: the kick plain"); vp_set(VP_RK, 1);
+        }
+        {
+            uint32_t h = 0, set = 0; uint8_t g[FACTORY_NKITS];
+            for (i = 0; i < 247u; i++) h = h * 158390057u + rum_slapper[i];
+            check(rk_style(rum_slapper) == ((h >> 16) & 0xffffu) % 6u, "AUTO: LXRACK's sum");
+            for (f = 0; f < FACTORY_NKITS; f++) { kit_factory_load(f); g[f] = rum_auto; set |= 1u << rum_auto; }
+            for (f = 0, bad = 0; f < FACTORY_NKITS; f++) { kit_factory_load(f); bad += g[f] != rum_auto; }
+            check(!bad && set == 63u, "AUTO: a kit always has the same groove; the 85 use all six");
+        }
+        /* locks (a fresh pattern: the spells' left aside) */
+        proj_new(); run_ms(30); vp_set(VP_RK, 1); ui.track = 0; ui.mode = M_HOME; seq_clear_track(0, P); main_set(P, 0, 0, 1); main_set(P, 0, 8, 1); press(B_EDIT); ui.sect = S_MODEL; ui.half = 0; rk[RK_RUMB] = 50; run_ms(20);
+        key_hold(0); slow(EN_K3, 5); key_up(0); check(lk_get(P, 0, 0, RK_LK + RK_RUMB) == 55 && rk[RK_RUMB] == 50u, "a step held, RUMB: that step's lock");
+        vp_set(VP_RK, 1); main_set(P, 0, 0, 1);
+        (void)lk_put(P, 0, 0, RK_LK + RK_TUNE, 70); vp_set(VP_RK + RK_TUNE, 64); kit_factory_load(14);
+        seq_start(1); run_ms(150); check(rum_kn[K_RUMB] == 55u && (vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1] + 6u, "played: RUMB 55, TUNE +6 on step 1");
+        run_ms(1100); check(rum_kn[K_RUMB] == 50u && (vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1], "step 9: the knobs' own again"); seq_stop_now(); lk_clear(P, 0, 0, 64);
+        /* Drum 1 a 303: no rumble; back: there */
+        a3_machine(0, 1); run_ms(20); check(!rum_on && rk[RK_ON], "Drum 1 a 303: the rumble waits"); a3_machine(0, 0); run_ms(20); check(rum_on, "back to LXR: on again");
+        { uint32_t sg = session_sig(); rk[RK_RING] ^= 1u; check(session_sig() != sg, "a rumble knob turned: the session has changed"); }
+        vp_set(VP_RK + RK_DUCK, 11); vp_set(VP_RK + RK_STYL, 7); memcpy(r0, rk, RK_N); i = rum_auto;
+        check(proj_save(0, "RUMTEST ") == 0, "saved"); proj_new(); run_ms(20); check(!rum_on && !memcmp(rk, RK_DEF, RK_N), "a new project: no rumble");
+        check(proj_load(0) == 0, "loaded"); run_ms(20); check(rum_on && !memcmp(rk, r0, RK_N) && rum_auto == i, "the rumble, every knob as it stood");
+        sound_init(0, 0); check(rum_on && !memcmp(rk + 1, RK_DEF + 1, RK_N - 1u), "CLEAR SOUND: its knobs as new, on as it was");
+        /* 0.3's projects */
+        {
+            FILE *o = fopen("tests/fmonacid_03_rumble.bin", "rb"); static uint8_t b[16384];
+            check(o && fread(b, 1, sizeof b, o) == sizeof b, "(two projects saved by 0.3)"); if (o) fclose(o);
+            for (k = 0; k < 2u; k++) {
+                memset(nor + phys_base((uint32_t)pj.phys[0]), 0xFF, PROJ_SLOT); memcpy(nor + phys_base((uint32_t)pj.phys[0]), b + 8192u * k, 8192);
+                proj_new(); check(proj_load(0) == 0, "opened"); run_ms(20);
+                check(rk[RK_ON] && rk[RK_RUMB] == 101u && rk[RK_TONE] == 33u && rk[RK_STYL] == 3u && A3_ON(0) == (int)k && (uint32_t)rum_on == !k,
+                      k ? "0.3's with the 303 on Drum 1: the rumble waits under it" : "0.3's with RUMBLE: on, its knobs and style");
+            }
+            a3_machine(0, 0); run_ms(10);
+        }
+        /* it sounds */
+        for (k = 0; k < 2u; k++) {
+            kit_init_par(); memcpy(rk, RK_DEF, RK_N); vp_set(VP_RK, k); run_ms(900);
+            voice_trigger(0, 127, SEQ_DEFAULT_NOTE);
+            for (i = 0; i < 44100u / BLOCK; i++) {
+                uint32_t q; web_render(BLOCK);
+                for (q = 0; q < BLOCK; q++) if (i >= 44100u / BLOCK / 4u && i < 44100u / BLOCK / 2u) { uint32_t a = (uint32_t)((out_l[q] < 0 ? -out_l[q] : out_l[q]) * 32768.0f); if (k) e1 += a; else e0 += a; }
             }
         }
         printf("     (the sum of |out| from 250 to 500 ms after a kick: LXR %u, RUMBLE %u)\n", e0, e1);
         check(e1 > 2u * e0 + 1000u, "between 250 and 500 ms after the hit: with RUMBLE far more sounds than the kick alone");
-        (void)mx; (void)blk;
     }
     printf("acid303_ui_test: %s (%d shots)\n", fails ? "FAILED" : "ok", shot_n);
     if (fails)

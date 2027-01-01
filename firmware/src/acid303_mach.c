@@ -4,6 +4,16 @@
 #if FMONACID
 /* FMOnAcid: track vi's machine, the 303 (on) or the LXR (the main loop). Its volume, shape and sends change places with
  * the other machine's, so each finds its own again; the steps are the track's */
+/* the rumble on Drum 1 as its Model knob says, a 303 there aside; its knobs over the kick's heard (the main loop) */
+static void rk_sync(void)
+{
+    uint32_t i;
+    lk_in();
+    rum_set(rk[RK_ON] && !a3_on[0]);
+    for (i = 0; i < 9u; i++)
+        snd_post(RK_KICK[i][0]);
+    lk_out();
+}
 static uint32_t a3_mix(const uint8_t *k, uint32_t i, uint32_t vi)   /* A3_POST i of a new 303 (k: the init kit): its, but
                                                       * the shape's drive off: the plain TB-303 */
 {
@@ -24,6 +34,9 @@ static void a3_defaults(void)                        /* every track the LXR's; t
     uint8_t k[KIT_LEN];
     uint32_t vi, i;
     a3_fresh = 1;
+    memcpy(rk, RK_DEF, RK_N);
+    memset(rk_lk, 255, RK_N);
+    rum_set(0);
     kit_init_values(k);
     for (vi = 0; vi < 3u; vi++) {
         a3v_set(vi, 0);
@@ -44,6 +57,7 @@ static void a3_machine(uint32_t vi, int on)
         par[A3_POST[i] + vi] = a3_oth[vi][i];
         a3_oth[vi][i] = x;
     }
+    rum_set(rk[RK_ON] && !a3_on[0]);
     snd_post_all();
     lk_out();
 }

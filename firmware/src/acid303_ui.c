@@ -519,6 +519,8 @@ static uint32_t ui_lkc(uint32_t p)
 #if FMONACID
     if (p >= VP_A3K && p <= VP_A3K_LAST)
         return A3_LK + p - VP_A3K;
+    if (p > VP_RK && p <= VP_RK_LAST)
+        return RK_LK + p - VP_RK;
 #endif
     return par_lockable(p) ? par_to_autodest(p) : 0u;
 }

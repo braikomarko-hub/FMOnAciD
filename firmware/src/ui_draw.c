@@ -141,6 +141,10 @@ static void title_text(char *b, uint32_t n, uint32_t *pg, uint32_t *np)
         uint8_t l[NSPG][2];
         uint32_t i, k = sound_pages(l);
         uint32_t a = ui.half, z = sect_half_used(ui.track, ui.sect, 0) + sect_half_used(ui.track, ui.sect, 1);
+#if FMONACID
+        if (rk_page(ui.track, ui.sect) && rk[RK_ON])   /* (FMOnAcid: RUMBLE's pages) */
+            z = 5;
+#endif
         if (ui.copy || ca_rm) {                      /* 0.11: OCT+ held: the knobs move every voice (Phase 17: or MIDI) */
             put_str(b, "CONTROL ALL: ", n);
             put_str(b + str_len(b), SECT_NAME[ui.sect], n - str_len(b));
@@ -932,6 +936,10 @@ static void lk_name(char *b, uint32_t n, uint32_t c)  /* a lock's parameter as i
 #if FMONACID
     if (c >= A3_LK && c < A3_LK + A3K_N) {           /* (FMOnAcid: the 303's knobs) */
         card_name(b, n, VP_A3K + c - A3_LK);
+        return;
+    }
+    if (c >= RK_LK && c < RK_LK + RK_N) {            /* (.. the rumble's) */
+        card_name(b, n, VP_RK + c - RK_LK);
         return;
     }
 #endif
@@ -2077,6 +2085,7 @@ static uint32_t sound_sig(void)
     if (A3_ON(ui.track))
         for (k = 0; k < A3K_N; k++)
             s = sig_add(s, a3_kn[ui.track][k]);
+    s = sig_add(s, rk[RK_ON]);
 #endif
     s = sig_add(s, (uint32_t)MI_T(v));            /* (24: MICRO's knobs) */
     for (h = 0; h < 2u; h++)
@@ -2550,6 +2559,12 @@ static void card_name(char *b, uint32_t n, uint32_t p)
         return;
     }
     case VP_A3X: put_str(b, "Range X", n); return;
+    case VP_RK ... VP_RK_LAST: {                     /* (LXRACK's names) */
+        static const char *const N[17] = {"Model", "STYL", "RUMB", "LEN", "SPCE", "PTCH", "TONE", "RING", "DUCK",
+                                          "TUNE", "DEC", "PDEC", "CUT", "RES", "DRIV", "CLCK", "CHOK"};
+        put_str(b, N[p - VP_RK], n);
+        return;
+    }
 #endif
     case VP_MASTER: put_str(b, "Master", n); return;
     case VP_DJ: put_str(b, ui.mode == M_FX ? "Filt" : "Mst filter", n); return;   /* (FX: its page names it) */
@@ -3366,6 +3381,22 @@ static void card_value(char *b, uint32_t n, uint32_t p, uint32_t v)
         else
             put_str(b, i == A3K_DV + 7u ? SW[v > 2u ? 2u : v] : i == A3K_DV + 8u ? SP[v > 2u ? 2u : v]
                        : i == A3K_DV + 9u ? MU[v > 2u ? 2u : v] : v ? "ON" : "OFF", n);
+        return;
+    }
+    case VP_RK ... VP_RK_LAST: {
+        static const char *const SN[10] = {"WASH", "ROLL", "LIMP", "TRIP", "REV", "FAST", "OFFB", "SUB", "SWEL", "AUTO"};
+        uint32_t i = p - VP_RK;
+        if (i == RK_ON)
+            put_str(b, v ? "RUMBLE" : "LXR", n);
+        else if (i == RK_STYL)
+            put_str(b, SN[v % 10u], n);
+        else if (i == RK_TUNE) {                     /* (semitones from the kit's) */
+            b[0] = '+';
+            put_int(b + (v > 64u), (int32_t)v - 64);
+        } else if (i == RK_CHOK && !v)
+            put_str(b, "OFF", n);
+        else
+            put_int(b, (int32_t)v);
         return;
     }
     case VP_A3X: {                                   /* (the two range switches: CUTX, ENVX) */

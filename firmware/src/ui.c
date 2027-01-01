@@ -68,7 +68,7 @@ enum { VP_BASE = 0x400, VP_NONE = VP_BASE, VP_IO_TYPE, VP_IO_SLOT, VP_NAME_POS, 
        VP_GTAKES,                                    /* (0.24: what the global channel takes) */
        VP_DJRESO, VP_RMUTE,                          /* (0.24.3: the DJ filter's resonance; the remote's mute, solo) */
        VP_MVOL, VP_MOUT, VP_MOUT_LAST = VP_MOUT + NTRACK - 1,   /* (1.0: the master volume; a track's MIDI out) */
-       VP_A3K, VP_A3K_LAST = VP_A3K + 19, VP_A3X,    /* (FMOnAcid: the 303's knobs, A3K_*; CUTX and ENVX in one) */
+       VP_A3K, VP_A3K_LAST = VP_A3K + 19, VP_A3X, VP_RK, VP_RK_LAST = VP_RK + 16,    /* (FMOnAcid: the 303's knobs, A3K_*; CUTX and ENVX in one) */
        VP_TD, VP_TD_LAST = VP_TD + NTRACK - 1,       /* (1.0: the remote's DENSITY a track: seq.c sq.tdens) */
        VP_STRETCH, VP_REALIGN,                       /* (1.0: TIME STRETCH, a track's; when the tracks realign) */
        VP_DJTYPE,                                    /* (1.0: the DJ filter's type, perform.c DJT_*) */
@@ -428,6 +428,9 @@ static const uint8_t A3_PAGES[7][2] = {{S_MODEL, 0}, {S_FM, 0}, {S_FM, 1}, {S_CL
                                        {S_SENDS, 0}};
 static int a3_knobs(uint16_t out[4]);                /* (acid303_ui.c) */
 #endif
+#if FMONACID
+static int rk_page(uint32_t t, uint32_t s) { return !t && s == S_MODEL && !A3_ON(0); }   /* (Drum 1's MODEL: the rumble's knobs) */
+#endif
 static uint32_t ui_lkc(uint32_t p);
 static uint32_t sound_pages(uint8_t list[NSPG][2])
 {
@@ -444,6 +447,12 @@ static uint32_t sound_pages(uint8_t list[NSPG][2])
                 list[n][0] = (uint8_t)s;
                 list[n][1] = (uint8_t)h;
                 n++;
+#if FMONACID
+                for (; s == S_MODEL && rk_page(ui.track, s) && rk[RK_ON] && n < 5u; n++) {   /* (FMOnAcid: RUMBLE's five) */
+                    list[n][0] = S_MODEL;
+                    list[n][1] = (uint8_t)n;
+                }
+#endif
             }
     return n;
 }
@@ -752,6 +761,13 @@ static void page_params(uint16_t out[4])
 #if FMONACID
     if (a3_knobs(out))
         return;
+    if (ui.mode == M_SOUND && rk_page(ui.track, ui.sect)) {
+        for (k = 0; k < 4u; k++) {
+            uint32_t i = ui.half * 4u + k;
+            out[k] = (uint16_t)(rk[RK_ON] ? (i < RK_N ? VP_RK + i : VP_NONE) : k ? VP_NONE : VP_RK);
+        }
+        return;
+    }
 #endif
     switch (ui.mode) {
     case M_SOUND:
@@ -1355,13 +1371,17 @@ static uint32_t lk_code_idx(uint32_t c)
     if (c >= A3_LK && c < A3_LK + A3K_N)             /* (FMOnAcid: the 303's knobs, after RUSH) */
         return LOCK_RUSH_IDX + 1u + c - A3_LK;
 #endif
+#if FMONACID
+    if (c >= RK_LK && c < RK_LK + RK_N)              /* (.. the rumble's) */
+        return LOCK_RUSH_IDX + 1u + c - RK_LK;
+#endif
     return c == RUSH_CODE ? LOCK_RUSH_IDX : lock_idx_of(autodest_to_par(c));
 }
 static uint32_t lk_idx_code(uint32_t i)
 {
 #if FMONACID
     if (i > LOCK_RUSH_IDX)
-        return A3_LK + i - LOCK_RUSH_IDX - 1u;
+        return (A3_ON(ui.track) ? A3_LK : RK_LK) + i - LOCK_RUSH_IDX - 1u;
 #endif
     return i == LOCK_RUSH_IDX ? RUSH_CODE : i ? par_to_autodest(lock_target_par(i)) : NO_AUTOMATION;
 }
@@ -1396,6 +1416,8 @@ static uint32_t lk_ui_max(uint32_t p)
 #if FMONACID
     if (c[r] >= A3_LK && c[r] < A3_LK + A3K_N)
         return A3K_MAX[c[r] - A3_LK];
+    if (c[r] >= RK_LK && c[r] < RK_LK + RK_N)
+        return RK_MAX[c[r] - RK_LK];
 #endif
     q = autodest_to_par(c[r]);
     return q && vp_max(q) < 127u ? vp_max(q) : 127u;
@@ -1432,7 +1454,9 @@ static void lk_ui_set(uint32_t p, uint32_t x)
         lk_del(pt, t, k, c[r]);
     } else {
 #if FMONACID
-        if (d >= A3_LK)
+        if (d >= RK_LK && d < RK_LK + RK_N)
+            val = rk[d - RK_LK];
+        else if (d >= A3_LK && d < A3_LK + A3K_N)
             val = a3_kn[t < 3u ? t : 0u][d - A3_LK];
         else
 #endif
@@ -1547,6 +1571,7 @@ static uint32_t vp_get(uint32_t p)
     case VP_TRACK_VOL: return par[PAR_VOL1 + track_voice(ui.track)];
 #if FMONACID
     case VP_A3K ... VP_A3K_LAST: return ui.track < 3u ? a3_kn[ui.track][p - VP_A3K] : 0u;
+    case VP_RK ... VP_RK_LAST: return rk[p - VP_RK];
     case VP_A3X:
         return ui.track < 3u ? a3_kn[ui.track][A3K_DV + 10] | (uint32_t)a3_kn[ui.track][A3K_DV + 11] << 1 : 0u;
 #endif
@@ -1759,7 +1784,7 @@ static uint32_t vp_max(uint32_t p)
     case PAR_STEP_PROB: return 100;
     case PAR_STEP_FLAM: return 5;
     case PAR_STEP_SHIFT: return 14;
-    case PAR_P2_DEST: return LOCK_RUSH_IDX + (A3_ON(ui.track) ? 20u : 0u);   /* (39: RUSH last; FMOnAcid: the 303's) */
+    case PAR_P2_DEST: return LOCK_RUSH_IDX + (A3_ON(ui.track) ? 20u : FMONACID && !ui.track && RK_LIVE ? 17u : 0u);   /* (39: RUSH last; FMOnAcid: the 303's) */
     case PAR_ROLL: return 13;
     case PAR_MORPH: return 255;
     case PAR_BPM: return 255;
@@ -1770,6 +1795,7 @@ static uint32_t vp_max(uint32_t p)
 #if FMONACID
     case VP_A3K ... VP_A3K_LAST: return A3K_MAX[p - VP_A3K];
     case VP_A3X: return 3;
+    case VP_RK ... VP_RK_LAST: return RK_MAX[p - VP_RK];
 #endif
     case VP_FX_SUB:
         return fx.type == FX_DRIVE ? 2u : fx.type == FX_RING || fx.type == FX_COMP ? 5u : 0u;
@@ -1965,14 +1991,13 @@ static void vp_set(uint32_t p, uint32_t v)
     case PAR_SHUFFLE: par[PAR_SHUFFLE] = (uint8_t)v; pat[sq.active].shuffle = (uint8_t)v; return;
     case VP_TRACK_VOL: par_set(PAR_VOL1 + track_voice(ui.track), v); return;
 #if FMONACID
-    case PAR_MODEL1:                                 /* (Drum 1 turned to RUMBLE: its knobs at LXRACK's middle, WASH) */
-        if (v == MD_NOISE && par[PAR_MODEL1] != MD_NOISE) {
-            uint32_t k;
-            for (k = 0; k < 5u; k++)
-                par_set(PAR_MDECAY1 + 6u * k, 64);
-            par_set(PAR_MDECAY1 + 30u, 0);
-        }
-        par_set(p, v);
+    case VP_RK ... VP_RK_LAST:                       /* (FMOnAcid: the rumble's) */
+        rk[p - VP_RK] = (uint8_t)v;
+        if (p == VP_RK || p - VP_RK >= RK_TUNE)
+            rk_sync();
+        if (p == VP_RK && rk_page(ui.track, ui.sect))
+            ui.half = 0;
+        ui.force = 1;
         return;
     case VP_A3K ... VP_A3K_LAST:
         if (ui.track < 3u)
@@ -2700,7 +2725,7 @@ static void knob_turn(uint32_t k, int32_t n)
     ui.hot = (uint8_t)(k + 1u);
     ui.hot_ms = fm1_ms;
     if ((ui.copy || ca_rm) && ui.mode == M_SOUND && ui.held_step < 0 && !ui.sb_open && !ui.kb_open &&
-        !ca_isout(ui.track)) {
+        !ca_isout(ui.track) && !(p >= VP_RK && p <= VP_RK_LAST)) {   /* (FMOnAcid: the rumble's knobs: its own) */
         control_all(k, step);                        /* 0.11: OCT+ held: every voice (Phase 17: or by MIDI) */
         return;
     }
@@ -2727,7 +2752,8 @@ static void knob_turn(uint32_t k, int32_t n)
         return;
     }
 #if FMONACID
-    if (ui.held_step >= 0 && p >= VP_A3K && p <= VP_A3K_LAST && ui.mode != M_STEP) {   /* (FMOnAcid: the 303's knobs) */
+    if (ui.held_step >= 0 && ((p >= VP_A3K && p <= VP_A3K_LAST) || (p > VP_RK && p <= VP_RK_LAST)) &&
+        ui.mode != M_STEP) {                         /* (FMOnAcid: the 303's knobs, the rumble's) */
         pattern_t *pt = shown_pat();
         uint32_t hs = (uint32_t)ui.held_step;
         int32_t g = lk_get(pt, ui.track, hs, ui_lkc(p));
@@ -3282,6 +3308,12 @@ static void sound_init(uint32_t v, int saved)        /* (1.0: saved: as the kit 
         if (!saved)
             a3_knobs_init(v, k);
         return;
+    }
+#endif
+#if FMONACID
+    if (!v && !saved) {                              /* (.. Drum 1's rumble: its knobs as new, on as it was) */
+        memcpy(rk + 1, RK_DEF + 1, RK_N - 1u);
+        rk_sync();
     }
 #endif
     if (!saved)

@@ -429,6 +429,7 @@ static void proj_write_payload(void)
         pw_u16(sq.tstr[i]);
 #if FMONACID
     a3_write(init);                                     /* (FMOnAcid: the 303s) */
+    rk_write();                                     /* (.. the rumble) */
 #endif
 }
 
@@ -866,6 +867,13 @@ static int proj_read_payload(uint32_t ver)
         if (!memcmp(tag, "K303", 4))
             a3_read();
     }
+    if (!pr.err) {
+        if (pr.pos + 4u <= pr.end && (pr_bytes(tag, 4), !memcmp(tag, "KRUM", 4)))
+            rk_read();
+        else
+            rk_old();
+    }
+    rum_set(rk[RK_ON] && !a3_on[0]);
 #endif
     return pr.err;
 }
@@ -1104,6 +1112,7 @@ static uint32_t session_sig(void)                   /* FNV-1a over what a projec
     SIG(&scl_last, sizeof scl_last);
 #if FMONACID
     SIG(a3_on, sizeof a3_on);
+    SIG(rk, sizeof rk);
     SIG(a3_kn, sizeof a3_kn);
     SIG(a3_oth, sizeof a3_oth);
 #endif
