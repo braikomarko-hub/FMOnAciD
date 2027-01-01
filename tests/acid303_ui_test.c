@@ -124,6 +124,8 @@ int main(int argc, char **argv)
         check(!A3_ON(D2) && !memcmp(was, par, NPAR), "back to LXR: the drum's sound as it was, every value");
         down(B_OCTDN); turn(EN_ALGO, 1); up(B_OCTDN); run_ms(40);
         check(A3_ON(D2) && par[PAR_VOL1 + D2] == 99u, "the 303 again: its own volume is there");
+        P->step[D2][7].volume = 100; main_set(P, D2, 7, 1); down(B_OCTDN); turn(EN_ALGO, 1); press(B_OCTUP); press(B_OCTUP);
+        check(!ui.clear_open && main_on(P, D2, 7), "the picker shown, OCT+: no CLEAR under it"); up(B_OCTDN); main_set(P, D2, 7, 0);
         black(1); down(B_OCTDN); turn(EN_ALGO, 1);
         check(!a3u.pick, "the snare: no 303 there yet"); up(B_OCTDN);
         check(!A3_ON(3) && ui.track == 3u, "(nothing changed on it)");
@@ -251,6 +253,7 @@ int main(int argc, char **argv)
         press(B_OCTUP); white(0); check(snote(P, D2, 5) == 65u, "OCT+: an octave up");
         press(B_OCTDN); press(B_OCTDN); white(0); check(snote(P, D2, 6) == 41u && !ui.shift, "OCT- twice: one below");
         shot("write");
+        down(B_OCTDN); white(0); up(B_OCTDN); check(a3u.oct == -1, "OCT- held over a key: no octave as well"); turn(EN_PRESET, -1);
         turn(EN_PRESET, -3); check(a3u.st == 4u && !ui.kb_open, "PRESETS: its step back");
         { uint32_t c0 = a3_kn[D2][A3K_CUT]; slow(EN_K1, 1); check(a3_kn[D2][A3K_CUT] == c0 + 1u, "KNOB 1: still Cutoff"); }
         turn(EN_ALGO, -1); check(ui.track == 6u && !a3u.wr, "ALGORITHM: another track, out of WRITE"); black(5);
@@ -258,8 +261,22 @@ int main(int argc, char **argv)
         down(B_SEQ); black(5); up(B_SEQ); check(!main_on(P, D2, 0) && a3_wr(), "the tools work in WRITE"); press(B_REC); check(!a3u.wr && ui.mode == M_HOME, "REC again: the line");
         white(3); check(main_on(P, D2, 3), "(the keys are steps again)");
     }
+    /* ---- a line of 24 steps; a generator's track ---- */
+    {
+        uint8_t n0[64], f0[64]; uint32_t i, c = 0;
+        P->len[D2] = 24; ui.bar = 1; run_ms(30); white(2); check(main_on(P, D2, 18), "bar 2: its steps");
+        down(B_SEQ); black(0); grab(n0, f0); for (i = 24; i < 64u; i++) c += f0[i] != 0;
+        check(!c && main_on(P, D2, 0), "24 steps: a new line of 24"); black(3); check(P->step[D2][23].note == n0[0], "rotated round the 24"); black(1); check(same(n0, f0), "undone"); up(B_SEQ);
+        press(B_REC); check(a3u.st == 16u, "WRITE from bar 2: step 17"); turn(EN_PRESET, 7); white(0); check(a3u.st == 0u && ui.bar == 0u && snote(P, D2, 23) == 53u + 12u * (uint32_t)(a3u.oct + 2) - 24u, "after 24: 1"); press(B_REC);
+        P->len[D2] = 16; ui.bar = 0;
+        P->gen[D2][0] = GEN_TURING; run_ms(200);
+        check(gen_live(P, D2), "(a generator on the 303)"); down(B_ENV); white(5); up(B_ENV);
+        check(main_on(&gpat, D2, 5) && (gpat.lhi[D2][5] & A3L_ACC), "a mark there: in what plays too");
+        P->gen[D2][0] = GEN_OFF; sq.gsync |= 2u; run_ms(50);
+    }
     /* ---- EDIT's seven pages ---- */
     {
+        { uint32_t w0 = a3_kn[D2][A3K_WAVE]; press(B_GLO); press(B_LFO); check(ui.mode == M_HOME && a3_kn[D2][A3K_WAVE] == w0, "LFO from another page: the line, the wave as it was"); }
         uint8_t l[NSPG][2]; uint32_t i, seen[A3K_N + 2] = {0}, bad = 0;
         press(B_EDIT); check(ui.mode == M_SOUND && sound_pages(l) == 7u && a3_page() == 0u, "EDIT: seven pages, SOUND first");
         for (i = 0; i < 7u; i++) {
@@ -316,6 +333,24 @@ int main(int argc, char **argv)
         check(KEPT && ui.ca, "Control All from Drum 1: not the 303"); control_all_undo(); check(KEPT, "its undo neither"); ui.mode = M_HOME;
         for (i = 1; i < NPAR; i++) if (par_voice(i) == D2 && !(a3_post(i) && !a3_mute(i)) && par_sound(i)) midi_param(i, 99);
         check(KEPT && a3_oth[D2][A3_NHEARD] == 99u, "CCs to Drum 2's LXR knobs: to the LXR waiting, not the 303");
+        {                                            /* WANDER: out, and home again */
+            uint32_t g; seq_start(1); ui.mode = M_PERF; ui.perf = 1; for (g = 0; g < 64u && !perf_wander(); g++) ui.page = (uint8_t)g;
+            check(perf_wander(), "(WANDER's page)"); wd_copy_key(); run_ms(9000); check(wd.state != WS_IDLE && KEPT, "WANDER on the road: not the 303");
+            wd_home_go(WF_HOME, 1); run_ms(4000); check(wd.state == WS_IDLE && KEPT, "WANDER home: the 303's mix stays");
+            seq_stop_now(); ui.perf = 0; ui.mode = M_HOME;
+        }
+        {                                            /* the scale, the kits; another drum's LFO; morph's edits; live recording */
+            uint32_t n, a = 0; uint8_t m0[KIT_LEN]; uint8_t o = P->scale;
+            P->scale = SC_MINPENT; P->sfollow |= 2u;
+            for (n = 48; n < 72u; n++) a = a * 31u + scale_fit(D2, n, 0);
+            for (i = 0, bad = 0; i < 30u; i++) { uint32_t b = 0; kit_factory_load(i); run_ms(4); for (n = 48; n < 72u; n++) b = b * 31u + scale_fit(D2, n, 0); bad += a != b; }
+            check(!bad, "a scale on: 30 kits, the 303 plays the same notes"); P->scale = o;
+            kset.medit = 0; kit_set_morph(255); memcpy(m0, morph_par, KIT_LEN); ui.mode = M_HOME; ui.track = D2; press(B_EDIT); ui.sect = S_SHAPE; ui.half = 0; run_ms(20);
+            n = par[PAR_DRIVE1 + D2]; slow(EN_K2, 3); check(par[PAR_DRIVE1 + D2] == n + 3u && !memcmp(m0, morph_par, KIT_LEN), "morph at 100 %: the 303's Overdrive turns, not the morph kit's");
+            kset.medit = 2; slow(EN_K2, -3); check(par[PAR_DRIVE1 + D2] == n && !memcmp(m0, morph_par, KIT_LEN), "BOTH KITS: the same"); kset.medit = 0; kit_set_morph(0);
+            sound_init(D2, 1); press(B_HOME); sq.rec = 1; seq_start(1); run_ms(300); for (i = 0; i < 5u; i++) { key_note_post(D2, 70, 100, KF_REC); run_ms(170); }
+            seq_stop_now(); sq.rec = 0; check(KEPT, "REC on elsewhere, a note on the 303: its line as it was");
+        }
         sound_init(D2, 1); check(KEPT, "RESET SOUND: not the 303's");
         black(5);
     }
@@ -327,7 +362,7 @@ int main(int argc, char **argv)
         (void)lk_put(P, D2, 0, A3_LK + A3K_CUT, 101);
         memcpy(kn, a3_kn[D2], A3K_N); memcpy(o0, a3_oth[D2], A3_NPOST); memcpy(p0, par, NPAR); grab(n0, f0);
         check(proj_save(0, "A3TEST  ") == 0, "a project saved");
-        proj_new(); run_ms(30); check(!A3_ON(D2) && a3_kn[D2][A3K_CUT] == A3K_DEF[A3K_CUT], "a new project: every track the LXR's");
+        white(9); proj_new(); run_ms(30); check(!a3u.un, "a new project: no undo from the old one"); check(!A3_ON(D2) && a3_kn[D2][A3K_CUT] == A3K_DEF[A3K_CUT], "a new project: every track the LXR's");
         check(proj_load(0) == 0, "loaded"); run_ms(30);
         check(A3_ON(D2) && !memcmp(kn, a3_kn[D2], A3K_N) && !memcmp(o0, a3_oth[D2], A3_NPOST) && !memcmp(p0, par, NPAR) && same(n0, f0) &&
               lk_get(P, D2, 0, A3_LK + A3K_CUT) == 101, "the 303, its knobs, mix, line and locks as they were");

@@ -1497,7 +1497,8 @@ static int morph_editing(void) { return kset.medit == 0u && par[PAR_MORPH] >= 25
                                                       * shows it) */
 static int morph_side(uint32_t p)
 {
-    return morph_editing() && p < NPAR && par_sound(p) && !morph_excluded(p);
+    return morph_editing() && p < NPAR && par_sound(p) && !morph_excluded(p) &&
+           !a3_keep(p);                              /* (FMOnAcid: a 303 track's mix has no morph kit) */
 }
 /* 1.3: NUDGE (the GENERATOR page, no generator): the track turned n steps later (earlier: negative) as the knob
  * turns, heard and seen at once; OCT+ keeps it, leaving the page (another track, a generator) puts it back */
@@ -2635,7 +2636,7 @@ static void dly_cross(uint32_t from, uint32_t to)
 }
 static void morph_follow(uint32_t p, int32_t d)
 {
-    if (d && morph_amt && kset.medit == 2u && p < NPAR && par_sound(p) && !morph_excluded(p)) {
+    if (d && morph_amt && kset.medit == 2u && p < NPAR && par_sound(p) && !morph_excluded(p) && !a3_keep(p)) {
         uint8_t *m = &morph_par[kit_idx(p)];
         *m = (uint8_t)clamp32((int32_t)*m + d, (int32_t)vp_min(p), (int32_t)vp_max(p));
     }
@@ -3508,7 +3509,7 @@ static int32_t key_scale_note(uint32_t w)
 {
     const pattern_t *p = &pat[sq.active];
     uint32_t m = SCALE_MASK[p->scale < NSCALE ? p->scale : SC_CHROM], r = p->sroot % 12u;
-    int32_t c = (int32_t)(vc[track_voice(ui.track)].osc.midi_freq >> 8);
+    int32_t c = trk_semi(ui.track);
     int32_t n = c + 53 + 12 * ((int32_t)ui.koct - 3) - SEQ_DEFAULT_NOTE;   /* (the first key's sounding semitone) */
     n -= ((n - (int32_t)r) % 12 + 12) % 12;
     while (w) {
@@ -4432,7 +4433,7 @@ static void ui_input(void)
         } else if (ui.mode == M_SOUND) {
             uint8_t l[NSPG][2];
             uint32_t np = sound_pages(l), i, j, k;
-            if (kset.sbtn && ui.sbtn != S_MODEL) {   /* 1.4.1: Select BUTTON: ENV, SEL, LFO: their own pages only */
+            if (kset.sbtn && ui.sbtn != S_MODEL && !A3_ON(ui.track)) {   /* 1.4.1: Select BUTTON: ENV, SEL, LFO: their own pages only */
                 for (i = j = 0; i < np; i++)
                     if (sect_group(l[i][0]) == ui.sbtn) {
                         l[j][0] = l[i][0];

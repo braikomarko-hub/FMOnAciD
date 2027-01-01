@@ -910,7 +910,7 @@ static void modnode_move(modnode_t *m, int32_t val, int32_t from)   /* from: whe
     int32_t nv;
     m->last = val;
     m->nv = -1;
-    if (!m->dest || !m->amount)
+    if (!m->dest || !m->amount || a3_keep(m->dest))  /* (FMOnAcid: another drum's LFO: not a 303 track's mix) */
         return;
     if (from >= 0) {
         nv = from;
@@ -1021,7 +1021,7 @@ static void auto_step(uint32_t t, uint32_t n, const uint16_t *c, const uint8_t *
         return;
     for (i = 0; i < LK_STEP; i++) {
         p = i < n ? autodest_to_par(c[i]) : 0u;
-        auto_par[t][i] = (uint16_t)(p && par_sound(p) ? p : 0u);
+        auto_par[t][i] = (uint16_t)(p && par_sound(p) && !a3_mute(p) ? p : 0u);
         auto_val[t][i] = i < n ? v[i] : 0u;
     }
     auto_lk_update();

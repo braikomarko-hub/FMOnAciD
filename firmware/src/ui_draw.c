@@ -3588,7 +3588,7 @@ static void draw_card(uint32_t k, uint32_t p)
     uint32_t val, mn, mx, s;
     int lock = 0, frame = 0, hot = !ux_still && ui.hot == k + 1u, idle = (ui.mode == M_SOUND && p != VP_NONE && par_unheard(ui.track, p)) ||
                                                  vp_dead(p);
-    uint16_t bg = T_SURF, fg = T_TEXT;
+    uint16_t bg = T_SURF, fg = T_TEXT, lkc = A3_ON(ui.track) ? RGB(255, 176, 48) : T_ACCENT;   /* (FMOnAcid: as its notes) */
     int32_t x0 = (int32_t)k * 60;
     if (p != VP_NONE && ui.held_step >= 0 && ui_lkc(p) && ui.mode != M_STEP) {
         int32_t g = lk_get(shown_pat(), ui.track, (uint32_t)ui.held_step, ui_lkc(p));
@@ -3636,20 +3636,20 @@ static void draw_card(uint32_t k, uint32_t p)
         {
             int big = text_w(&AF_M, v) <= 52;
             if (big)
-                cv_text_in(2, 26, 56, &AF_M, v, lock ? T_ACCENT : fg, bg);
+                cv_text_in(2, 26, 56, &AF_M, v, lock ? lkc : fg, bg);
             else
-                text_c(2, 30, 56, &AF_S, v, lock ? T_ACCENT : fg, bg);
+                text_c(2, 30, 56, &AF_S, v, lock ? lkc : fg, bg);
         }
         if (mx > mn) {                               /* the gauge */
             int32_t w = (int32_t)((val - mn) * 44u / (mx - mn));
             cv_rect(8, CARD_H - 15, 44, 3, hot ? T_INK : T_LINE);
-            cv_rect(8, CARD_H - 15, w, 3, lock ? T_ACCENT : hot ? T_INK : T_THEME);
+            cv_rect(8, CARD_H - 15, w, 3, lock ? lkc : hot ? T_INK : T_THEME);
         }
     } else {
         cv_rect(28, CARD_H / 2 - 2, 4, 1, T_LINE);
     }
     if (frame)
-        cv_frame(2, 2, 56, CARD_H - 6, T_ACCENT);
+        cv_frame(2, 2, 56, CARD_H - 6, lkc);
     cv_rect(26, 0, 8, 2, hot ? T_ACCENT : T_LINE);  /* (the knob above it) */
     cv_blit((uint32_t)x0, CARD_Y);
 }

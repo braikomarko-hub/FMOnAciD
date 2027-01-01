@@ -18,10 +18,12 @@ static void a3_knobs_init(uint32_t vi, uint8_t *k)   /* the 303's own sound as n
         par[A3_POST[i] + vi] = (uint8_t)a3_mix(k, i, vi);
     snd_post_all();
 }
+static uint8_t a3_fresh;                             /* a project read or made: the undos are another's (a3_service) */
 static void a3_defaults(void)                        /* every track the LXR's; the 303s' knobs and mix as new */
 {
     uint8_t k[KIT_LEN];
     uint32_t vi, i;
+    a3_fresh = 1;
     kit_init_values(k);
     for (vi = 0; vi < 3u; vi++) {
         a3v_set(vi, 0);

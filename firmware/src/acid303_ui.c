@@ -175,6 +175,7 @@ static void a3_write_key(uint32_t k)                 /* WRITE: key k (semitones 
 {
     pattern_t *p = shown_pat();
     uint32_t t = ui.track, s = a3u.st;
+    ui.shift_used = 1;                               /* (OCT- held: not an octave as well) */
     a3_editing();
     a3_note_put(p, t, s, 53 + (int32_t)k + 12 * a3u.oct);
     a3_put(p, t, s, 0x80u | (a3u.mod == 1u ? A3L_ACC : a3u.mod == 2u ? A3L_SLD : 0u));
@@ -327,8 +328,16 @@ static void button_down(uint32_t b);
 static int a3_button_down(uint32_t b)
 {
     int held = a3_steps() && ui.held_step >= 0;
-    if (!A3_ON(ui.track) || a3u.pass)
+    if (a3u.pick && b == B_OCTUP)                    /* (the picker is shown: no CLEAR under it) */
+        return 1;
+    if (!A3_ON(ui.track) || a3u.pass || ui_asking())
         return 0;
+    if ((b == B_ENV || b == B_SCL || b == B_LFO) && ui.mode != M_HOME && ui.mode != M_SOUND) {   /* (a 303 has no such
+                                                      * pages: its line) */
+        mode_set(M_HOME);
+        if (b == B_LFO)
+            return 1;
+    }
     switch (b) {
     case B_OCTDN:
         if (!held)
@@ -414,7 +423,8 @@ static void a3_button_up(uint32_t b)                 /* (before the button's own
         a3u.pick = 0;
         ui.force = 1;
         if (t < 3u && (uint32_t)a3_on[t] != on) {
-            a3_machine(t, (int)on);
+            wd_voice_drop(t);
+        a3_machine(t, (int)on);
             a3u.wr = a3u.mod = 0;
             mode_set(M_HOME);
             ui_message(on ? "THIS TRACK IS A 303" : "THIS TRACK IS THE LXR");
@@ -455,6 +465,8 @@ static int a3_preset(int32_t n)                      /* PRESETS turned */
 }
 static void a3_service(void)                         /* each pass of the UI */
 {
+    if (a3_fresh)
+        a3_fresh = a3u.un = a3u.edit = 0;
     if (!A3_ON(ui.track))
         a3u.mod = a3u.seq = 0;
     if (a3u.wr && !a3_line())

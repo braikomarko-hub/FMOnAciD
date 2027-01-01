@@ -624,6 +624,23 @@ static uint32_t wd_depth(int32_t e)                  /* RANGE: DENSITY at Energy
 {
     return 6u + wd.k[WV_RANGE] * (e < 0 ? 58u : 57u) / 127u;
 }
+#if FMONACID
+static void wd_voice_drop(uint32_t v)                /* FMOnAcid: voice v's machine changes: nothing of the road's moves it */
+{
+    uint32_t i;
+    for (i = 0; i < NGLIDE; i++)
+        if (wgl[i].p && par_voice(wgl[i].p) == v) {
+            if (wgl[i].th)
+                wd_leg_end(wgl[i].th - 1u);
+            wgl[i].p = 0;
+        }
+    if (wd.ms_t && track_voice(wd.ms_t - 1u) == v) { /* (a model swap: its volume back up) */
+        if (wd.ms_ph)
+            par_set(PAR_VOL1 + v, wd.ms_vol);
+        wd.ms_t = 0;
+    }
+}
+#endif
 static void wd_targets(void)                         /* each track's DENSITY for Energy now (and the mutes) */
 {
     int32_t e = wd.lvl, a = e < 0 ? -e : e, dp = (int32_t)wd_depth(e);
@@ -2041,7 +2058,7 @@ static void wd_home_go(uint32_t fate, int instant)
         for (i = 0; i < 3u; i++) {
             uint32_t r = GEST[wd.best_g].r[i], p = r < NROLE ? sp_role_par(r, v) : 0u;
             if (p) {
-                wd_home[kit_idx(p)] = par[p];
+                wd_home[kit_idx(p)] = *kpar(p);
                 wd_mhome[kit_idx(p)] = morph_par[kit_idx(p)];
             }
         }
@@ -2205,10 +2222,13 @@ static void wd_return_step(void)                     /* each ms while coming hom
     }
     for (n = 0; n < 64u && wd.ret_i <= KIT_LEN; n++, wd.ret_i++) {
         uint32_t k = wd.ret_i - 1u, p = kit_par(k), d = wd_par_glides(p) ? wd.ret_left : 1u;
-        int32_t v = par[p], h = wd_home[k], m = morph_par[k], mh = wd_mhome[k];
+        int32_t v = *kpar(p), h = wd_home[k], m = morph_par[k], mh = wd_mhome[k];
         if (v != h) {
             v += (h - v + (h > v ? (int32_t)d - 1 : 1 - (int32_t)d)) / (int32_t)d;
-            par_set(p, (uint32_t)v);
+            if (a3_keep(p))                          /* (FMOnAcid: a 303 track: the LXR's, waiting; its own mix stays) */
+                *kpar(p) = (uint8_t)v;
+            else
+                par_set(p, (uint32_t)v);
         }
         if (m != mh) {
             morph_par[k] = (uint8_t)(m + (mh - m + (mh > m ? (int32_t)d - 1 : 1 - (int32_t)d)) / (int32_t)d);

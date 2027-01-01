@@ -1038,6 +1038,10 @@ static int scale_on(uint32_t t)                      /* track t follows a scale 
 /* 19a: track t's note in the playing pattern's scale, deg degrees on (and TRANSPOSE's): the voice's sounding
  * semitone (its tune + the note) to the nearest degree, so a voice tuned anywhere plays in key; a track that does
  * not follow, as it is */
+static int32_t trk_semi(uint32_t t)                  /* the semitone track t sounds at SEQ_DEFAULT_NOTE (FMOnAcid: a 303: C) */
+{
+    return A3_ON(t) ? 60 : (int32_t)(vc[t < V_HAT ? t : V_HAT].osc.midi_freq >> 8);
+}
 static uint32_t scale_fit(uint32_t t, uint32_t note, int32_t deg)
 {
     const pattern_t *p = &pat[sq.active];
@@ -1047,7 +1051,7 @@ static uint32_t scale_fit(uint32_t t, uint32_t note, int32_t deg)
     deg += sq.transp;
     if (!scale_on(t) && !deg)
         return note;
-    c = (int32_t)(vc[t < V_HAT ? t : V_HAT].osc.midi_freq >> 8);
+    c = trk_semi(t);
     n = c + (int32_t)note - SEQ_DEFAULT_NOTE;
     return (uint32_t)clamp32((int32_t)note + scale_q(scale_on(t) ? p->scale : SC_CHROM, p->sroot % 12u, n, deg) - n,
                              0, 127);
@@ -1070,7 +1074,7 @@ static uint32_t trp_fit(uint32_t t, uint32_t note)
     uint32_t sc = p->scale < NSCALE ? p->scale : SC_CHROM, r = p->sroot % 12u;
     if (!x)
         return note;
-    n = (int32_t)(vc[t < V_HAT ? t : V_HAT].osc.midi_freq >> 8) + (int32_t)note - SEQ_DEFAULT_NOTE;
+    n = trk_semi(t) + (int32_t)note - SEQ_DEFAULT_NOTE;
     return (uint32_t)clamp32((int32_t)note + scale_q(sc, r, n, x) - scale_q(sc, r, n, 0), 0, 127);
 }
 static uint32_t seq_rand(void);
@@ -1080,7 +1084,7 @@ static void seq_trigger(uint32_t t, const pattern_t *p, uint32_t k, uint32_t vel
 {
     uint16_t c[LK_STEP];
     uint8_t v[LK_STEP];
-    uint32_t r = vc[t < V_HAT ? t : V_HAT].rnd[0];
+    uint32_t r = A3_ON(t) ? 0u : vc[t < V_HAT ? t : V_HAT].rnd[0];   /* (FMOnAcid: the LXR's) */
     int32_t deg = 0;
     auto_step(t, p ? lk_step(p, t, k, c, v) : 0u, c, v);
     if (r && scale_on(t)) {
@@ -1447,7 +1451,7 @@ static uint32_t mel_note(uint32_t t, uint32_t s, uint32_t occ, uint32_t *len)
     sq.mcnt[t]++;
     sq.mlast[t] = (int8_t)clamp32(semi, -60, 60);
     {                                                /* (the root at the voice's tune: its sounding semitone) */
-        int32_t vt = (int32_t)(vc[t < V_HAT ? t : V_HAT].osc.midi_freq >> 8);
+        int32_t vt = trk_semi(t);
         int32_t a = ((int32_t)(pat[sq.active].sroot % 12u) - vt) % 12;
         a = a < 0 ? a + 12 : a;
         a = a > 6 ? a - 12 : a;
@@ -3054,7 +3058,7 @@ static void seq_add_note(uint32_t t, uint32_t vel, uint32_t note)
     pattern_t *p;
     uint32_t step, len, q, L, pos, lp;
     int32_t o, g, f;
-    if (!sq.running || !sq.rec || t >= NTRACK)
+    if (!sq.running || !sq.rec || t >= NTRACK || A3_ON(t))   /* (FMOnAcid: a 303's line: its page, WRITE) */
         return;
     p = &pat[sq.active];
     len = track_len(p, t);
@@ -3105,7 +3109,7 @@ static void seq_add_note(uint32_t t, uint32_t vel, uint32_t note)
 static void seq_record_automation(uint32_t t, uint32_t param, uint32_t val)
 {
     uint32_t dest = par_to_autodest(param);
-    if (sq.rec && sq.running && t < NTRACK && sq.idx[t] >= 0) {
+    if (sq.rec && sq.running && t < NTRACK && sq.idx[t] >= 0 && !A3_ON(t)) {
         pattern_t *p = &pat[sq.active];
         uint32_t k = (uint32_t)sq.idx[t];
         if (main_on(p, t, k) && !lk_put(p, t, k, dest, val))   /* (1.4: the parameter's own lock) */
