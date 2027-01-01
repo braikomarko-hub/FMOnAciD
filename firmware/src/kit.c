@@ -30,16 +30,16 @@ static uint8_t kit_morph_loaded;                     /* the slot loaded as the m
 #define MS_NONE 0xFFFFu
 static uint16_t morph_src = MS_NONE;
 #if FMONACID
-static void rk_kit(void)                             /* FMOnAcid: a kit in the edit buffer: the rumble's AUTO groove from it */
+static void rk_kit(const char *nm)                   /* FMOnAcid: the kit nm loaded: the rumble's AUTO groove, always the same
+                                                      * for a kit (by its name: its knobs moved, it stays) */
 {
-    uint8_t k[247];
-    uint32_t i;
-    for (i = 0; i < 247u; i++)
-        k[i] = *kpar(i);
-    rum_auto = (uint8_t)rk_style(k);
+    uint32_t h = 2166136261u, i;
+    for (i = 0; i < KIT_NAME_LEN; i++)
+        h = (h ^ (uint8_t)nm[i]) * 16777619u;
+    rum_auto = (uint8_t)(((h >> 16) & 0xffffu) % 6u);
 }
 #else
-#define rk_kit() ((void)0)
+#define rk_kit(nm) ((void)0)
 #endif
 static uint8_t kit_loads;                            /* 0.11: one more at each kit into the edit buffer or the morph
                                                       * target (Control All) */
@@ -112,7 +112,7 @@ static void kit_init_par(void)                       /* the init kit into the ed
     for (i = 0; i < KIT_LEN; i++)
         *kpar(kit_par(i)) = k[i];
     kit_loads++;
-    rk_kit();
+    rk_kit("Init    ");
 }
 
 /* 25-0: the packing. Its widths from the parameters' largest values (params.c par_max, sound.c par_max_k), at boot */
@@ -186,7 +186,7 @@ static void kit_load_ram(uint32_t n)
     KIT_UNPACK(n, KIT_TO_PAR);
     kit_loaded = (uint8_t)n;
     kit_loads++;
-    rk_kit();
+    rk_kit(kit_names[n]);
     snd_post_all();
 }
 /* 37: the edit buffer as it is (no morph) into row n (a slot, or KIT_SHARED), and back; kit_loaded stays */
@@ -217,7 +217,6 @@ static void kit_unstash(uint32_t n)
         return;
     KIT_UNPACK(n, KIT_TO_PAR);
     kit_loads++;
-    rk_kit();
     snd_post_all();
 }
 /* preset_saveDrumsetRam: the edit buffer, or with morph the mixture that sounds, into a slot */
@@ -312,7 +311,6 @@ static void morph_swap(void)
     kit_morph_loaded = (uint8_t)t;
     morph_src = (uint16_t)t;
     kit_loads++;
-    rk_kit();
     kit_set_morph(255u - par[PAR_MORPH]);
     snd_post_all();
 }
@@ -468,7 +466,13 @@ static void kit_factory_load(uint32_t f)             /* one into the edit buffer
     for (i = 0; i < KIT_LEN; i++)
         *kpar(kit_par(i)) = k[i];
     kit_loads++;
-    rk_kit();
+#if FMONACID
+    {
+        char nm[KIT_NAME_LEN];
+        kit_factory_name(f, nm);
+        rk_kit(nm);
+    }
+#endif
     snd_post_all();
 }
 static void kit_factory_morph(uint32_t f)            /* one as the morph target (LOAD > MORPH From FACTORY) */

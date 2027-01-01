@@ -70,14 +70,26 @@ static void rk_read(void)                            /* (past its tag) */
 static void rk_old(void)
 {
     static const uint8_t K[5] = {RK_RUMB, RK_LEN, RK_SPCE, RK_PTCH, RK_TONE};
-    const uint8_t *m = a3_on[0] ? &a3_oth[0][A3_NPOST - 2u] : &par[PAR_MODEL1];   /* (A3_POST: PAR_MODEL1) */
-    uint32_t i;
+    uint8_t *m = a3_on[0] ? &a3_oth[0][A3_NPOST - 2u] : &par[PAR_MODEL1];   /* (A3_POST: PAR_MODEL1) */
+    uint32_t i, t, k;
     if (*m == MD_NOISE) {
+        *m = 0;
         for (i = 0; i < 5u; i++)
             rk[K[i]] = (uint8_t)(par[PAR_MDECAY1 + 6u * i] & 127u);
         rk[RK_STYL] = (uint8_t)((par[PAR_MDECAY1 + 30u] & 127u) * 9u / 128u);
         rk[RK_ON] = 1;
+        for (t = 0; t < NUM_PATTERN; t++)            /* (its steps' locks: to the knobs' own codes) */
+            for (k = 0; k < NUM_STEPS; k++)
+                for (i = 0; i < 6u; i++) {
+                    uint32_t c = par_to_autodest(PAR_MDECAY1 + 6u * i);
+                    int32_t v = lk_get(&pat[t], 0, k, c);
+                    if (v < 0)
+                        continue;
+                    lk_del(&pat[t], 0, k, c);
+                    (void)lk_put(&pat[t], 0, k, RK_LK + (i < 5u ? K[i] : (uint32_t)RK_STYL),
+                                 i < 5u ? (uint32_t)v : ((uint32_t)v & 127u) * 9u / 128u);
+                }
     }
-    rk_kit();
+    rk_kit(kit_names[kit_loaded < NUM_KITS ? kit_loaded : 0]);
 }
 #endif

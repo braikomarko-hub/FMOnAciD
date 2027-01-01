@@ -33,13 +33,13 @@ static int16_t rum_dly[RUM_LAT];
 static uint8_t rum_dp;
 static uint32_t rum_tempo = 120u * 24u;              /* BPM x 24 */
 /* the knobs: Model (the rumble on), STYL (WASH first as on LXRACK .. SWEL, AUTO), RUMB .. DUCK, the kick's, CHOK (the
- * choke group).  rk_lk: the playing step's locks (255 none) */
+ * choke group: the kit's, none, 1 .. 4).  rk_lk: the playing step's locks (255 none) */
 enum { RK_ON, RK_STYL, RK_RUMB, RK_LEN, RK_SPCE, RK_PTCH, RK_TONE, RK_RING, RK_DUCK, RK_TUNE, RK_DEC, RK_PDEC, RK_CUT,
        RK_RES, RK_DRIV, RK_CLCK, RK_CHOK, RK_N };
 static const uint8_t RK_DEF[RK_N] = {0, 0, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 0};
-static const uint8_t RK_MAX[RK_N] = {1, 9, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 4};
+static const uint8_t RK_MAX[RK_N] = {1, 9, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 5};
 static uint8_t rk[RK_N] = {0, 0, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 0}, rk_lk[RK_N];
-static uint8_t rum_auto = WASH;                      /* AUTO's groove: the kit's (rk_style) */
+static uint8_t rum_auto = WASH;                      /* AUTO's groove: the kit's (kit.c rk_kit) */
 static const uint8_t RUM_STY[10] = {WASH + 1, ROLL + 1, LIMP + 1, TRIP + 1, REV + 1, FAST + 1, OFFB + 1, SUB + 1, SWEL + 1, 0};
 #define RK_LK 980u                                   /* their lock codes (after the 303's, A3_LK) */
 static inline uint32_t rk_x(uint32_t i) { return rk_lk[i] != 255u ? rk_lk[i] : rk[i]; }
@@ -55,20 +55,14 @@ static uint32_t rk_knob(uint32_t k, uint32_t d)
 {
     return k <= 64u ? d * k >> 6 : k >= 127u ? 127u : ((d << 8) + (((127u - d) * ((k - 64u) << 8) * 65u) >> 12)) >> 8;
 }
-/* AUTO: a kit always has the same groove (lxctl.c kit_style(): its 247 values) */
-static uint32_t rk_style(const uint8_t *k)
-{
-    uint32_t h = 0, i;
-    for (i = 0; i < 247u; i++)
-        h = h * 158390057u + k[i];
-    return ((h >> 16) & 0xffffu) % 6u;
-}
 static __attribute__((noinline)) void rum_set(int on)
 {
     uint32_t i;
     if (rum_on == (uint8_t)(on != 0))
         return;
     rum_on = (uint8_t)(on != 0);
+    for (i = 0; i < RK_N; i++)
+        rk_lk[i] = 255;                              /* (the playing step's locks: over) */
     rumb.alive = 0;                                  /* (nothing sounds until the next hit, and the kick is whole) */
     rumb.age = 0;
     for (i = 0; i < RUM_LAT; i++)
@@ -91,16 +85,17 @@ static __attribute__((noinline)) void rum_block(int16_t *buf)
         s32 rb[32];
         s16 out[32];                                 /* (16 used; lxrum.c's closing path, not taken here, moves on) */
         uint32_t at = rumb.age > 200000u ? 1732u : rumb.age * 4096u / r_p2(((s32)rk_x(RK_DEC) - 64) * 2);                      /* (the fade longer and shorter with DEC) */
+        if (at > 804u) {                             /* the kick gives way: 73..157 ms; then the
+                                                      * rumble hears it, as LXRACK's read-back does */
+            s32 g = at >= 1732u ? 0 : (s32)((1732u - at) * 35u >> 5);
+            for (i = 0; i < 16u; i++)
+                b[i] = (int16_t)((b[i] * g) >> 10);
+        }
         for (i = 0; i < 16u; i++) {
             s32 d = rum_dly[rum_dp];
             rum_dly[rum_dp] = b[i];
             rum_dp = (uint8_t)(rum_dp + 1u == RUM_LAT ? 0u : rum_dp + 1u);
             rb[2u * i] = rb[2u * i + 1u] = d * 65536;
-        }
-        if (at > 804u) {                             /* the kick gives way: 73..157 ms */
-            s32 g = at >= 1732u ? 0 : (s32)((1732u - at) * 35u >> 5);
-            for (i = 0; i < 16u; i++)
-                b[i] = (int16_t)((b[i] * g) >> 10);
         }
         if (!rum_frame(&rumb, rb, rum_kn, rum_tempo, out, 0, f))
             continue;

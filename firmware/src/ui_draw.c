@@ -145,12 +145,13 @@ static void title_text(char *b, uint32_t n, uint32_t *pg, uint32_t *np)
         if (rk_page(ui.track, ui.sect) && rk[RK_ON])   /* (FMOnAcid: RUMBLE's pages) */
             z = 5;
 #endif
-        if (ui.copy || ca_rm) {                      /* 0.11: OCT+ held: the knobs move every voice (Phase 17: or MIDI) */
+        int rkp = FMONACID && !ui.track && ui.sect == S_MODEL && !A3_ON(0);   /* (FMOnAcid: RUMBLE's: no Control All) */
+        if ((ui.copy || ca_rm) && !rkp) {            /* 0.11: OCT+ held: the knobs move every voice (Phase 17: or MIDI) */
             put_str(b, "CONTROL ALL: ", n);
             put_str(b + str_len(b), SECT_NAME[ui.sect], n - str_len(b));
         } else {
-            put_str(b, morph_editing() ? "MORPH: " : "", n);   /* (1.4: the knobs edit the morph kit) */
-            put_str(b + str_len(b), SECT_NAME[ui.sect], n - str_len(b));
+            put_str(b, morph_editing() && !rkp ? "MORPH: " : "", n);   /* (1.4: the knobs edit the morph kit) */
+            put_str(b + str_len(b), rkp && RK_LIVE ? "RUMBLE" : SECT_NAME[ui.sect], n - str_len(b));
         }
         if (z > 1u) {                                /* 29: the section's page of its pages */
             char d[8];
@@ -1997,7 +1998,8 @@ static const char *const *crumb_at(uint32_t *ng, uint32_t *cur, uint32_t *np, ui
 }
 static void draw_crumbs(void)
 {
-    uint32_t ng, cur, np, pi, i, ca = ui.mode == M_SOUND && (ui.copy || ca_rm);
+    uint32_t ng, cur, np, pi, i, ca = ui.mode == M_SOUND && (ui.copy || ca_rm) &&
+                                                 !(FMONACID && !ui.track && ui.sect == S_MODEL);
     const char *const *nm = crumb_at(&ng, &cur, &np, &pi);
     int32_t w[8], tot = 0, gap, pad, x;
     if (!region(R_CRUMB, sig_add(sig_add(ui.mode | cur << 4 | np << 8 | pi << 16, ng),
@@ -2966,6 +2968,12 @@ static void lk_value(char *b, uint32_t n, uint32_t c, uint32_t v)   /* 1.4: a lo
     uint32_t q = autodest_to_par(c);
     if (c == RUSH_CODE)
         put_str(put_int(b, (int32_t)(v > RUSH_MAX ? RUSH_MAX : v)), "%", 2);   /* (39: a RUSH lock: its amount) */
+#if FMONACID
+    else if (c >= A3_LK && c < A3_LK + A3K_N)        /* (FMOnAcid: the 303's, the rumble's) */
+        card_value(b, n, VP_A3K + c - A3_LK, v);
+    else if (c > RK_LK && c < RK_LK + RK_N)
+        card_value(b, n, VP_RK + c - RK_LK, v);
+#endif
     else if (q)
         card_value(b, n, q, v);
     else
@@ -3393,8 +3401,10 @@ static void card_value(char *b, uint32_t n, uint32_t p, uint32_t v)
         else if (i == RK_TUNE) {                     /* (semitones from the kit's) */
             b[0] = '+';
             put_int(b + (v > 64u), (int32_t)v - 64);
-        } else if (i == RK_CHOK && !v)
-            put_str(b, "OFF", n);
+        } else if (i == RK_CHOK && v < 2u)
+            put_str(b, v ? "OFF" : "KIT", n);
+        else if (i == RK_CHOK)
+            put_int(b, (int32_t)v - 1);
         else
             put_int(b, (int32_t)v);
         return;

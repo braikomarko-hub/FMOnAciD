@@ -437,19 +437,19 @@ int main(int argc, char **argv)
                 uint32_t w = v << 8, x = w <= 0x4000u ? (d * w) >> 6 : w >= 0x7f00u ? 127u << 8 : (d << 8) + (((127u - d) * (w - 0x4000u) * 65u) >> 12);
                 bad += rk_knob(v, d) != x >> 8; }
             check(!bad, "the knobs' curve: LXRACK's, 16384 pairs");
-            vp_set(VP_RK + RK_TUNE, 67); vp_set(VP_RK + RK_CUT, 127); vp_set(VP_RK + RK_CHOK, 3); run_ms(20);
+            vp_set(VP_RK + RK_TUNE, 67); vp_set(VP_RK + RK_CUT, 127); vp_set(VP_RK + RK_CHOK, 4); run_ms(20);
             check(par_base(PAR_COARSE1) == par[PAR_COARSE1] + 3u && (vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1] + 3u && par_base(PAR_FILTER_FREQ_1) == 127u && vc[0].choke_grp == 3u && !memcmp(was, par, NPAR),
                   "TUNE +3, CUT, CHOK: in the voice; the kit's values as they were");
+            vp_set(VP_RK + RK_CHOK, 0); par_set(PAR_CHOKE1, 2); run_ms(10); i = vc[0].choke_grp; vp_set(VP_RK + RK_CHOK, 1); run_ms(10); check(i == 2u && !vc[0].choke_grp, "CHOK: KIT the kit's group, OFF none"); vp_set(VP_RK + RK_CHOK, 0);
             kit_factory_load(20); run_ms(20); check((vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1] + 3u, "another kit: its kick, 3 semitones up too");
             vp_set(VP_RK, 0); run_ms(20); check(!rum_on && (vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1], "Model on LXR: the kick plain"); vp_set(VP_RK, 1);
         }
         {
-            uint32_t h = 0, set = 0; uint8_t g[FACTORY_NKITS];
-            for (i = 0; i < 247u; i++) h = h * 158390057u + rum_slapper[i];
-            check(rk_style(rum_slapper) == ((h >> 16) & 0xffffu) % 6u, "AUTO: LXRACK's sum");
+            uint32_t set = 0; uint8_t g[FACTORY_NKITS];
             for (f = 0; f < FACTORY_NKITS; f++) { kit_factory_load(f); g[f] = rum_auto; set |= 1u << rum_auto; }
             for (f = 0, bad = 0; f < FACTORY_NKITS; f++) { kit_factory_load(f); bad += g[f] != rum_auto; }
             check(!bad && set == 63u, "AUTO: a kit always has the same groove; the 85 use all six");
+            kit_factory_load(14); kit_save_ram(5, 0); i = (kit_load_ram(5), rum_auto); par[PAR_VOL1 + 4] ^= 1u; kit_save_ram(5, 0); kit_load_ram(5); check(rum_auto == i, "AUTO: a fader moved, the kit kept and loaded: its groove");
         }
         /* locks (a fresh pattern: the spells' left aside) */
         proj_new(); run_ms(30); vp_set(VP_RK, 1); ui.track = 0; ui.mode = M_HOME; seq_clear_track(0, P); main_set(P, 0, 0, 1); main_set(P, 0, 8, 1); press(B_EDIT); ui.sect = S_MODEL; ui.half = 0; rk[RK_RUMB] = 50; run_ms(20);
@@ -457,7 +457,11 @@ int main(int argc, char **argv)
         vp_set(VP_RK, 1); main_set(P, 0, 0, 1);
         (void)lk_put(P, 0, 0, RK_LK + RK_TUNE, 70); vp_set(VP_RK + RK_TUNE, 64); kit_factory_load(14);
         seq_start(1); run_ms(150); check(rum_kn[K_RUMB] == 55u && (vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1] + 6u, "played: RUMB 55, TUNE +6 on step 1");
-        run_ms(1100); check(rum_kn[K_RUMB] == 50u && (vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1], "step 9: the knobs' own again"); seq_stop_now(); lk_clear(P, 0, 0, 64);
+        run_ms(1100); check(rum_kn[K_RUMB] == 50u && (vc[0].osc.midi_freq >> 8) == par[PAR_COARSE1], "step 9: the knobs' own again"); 
+        vp_set(VP_RK, 0); check(rk_lk[RK_TUNE] == 255u, "the rumble off: no lock left"); vp_set(VP_RK, 1);
+        lk_clear(P, 0, 0, 64); for (i = 0; i < 16u; i++) main_set(P, 0, i, 1); sq.rec = 1; slow(EN_K3, 12); sq.rec = 0; for (i = k = 0; i < 16u; i++) k += lk_get(P, 0, i, RK_LK + RK_RUMB) >= 0;
+        check(k > 3u, "REC, RUMB turned: into the steps"); seq_stop_now(); lk_clear(P, 0, 0, 64);
+        { char n1[20], v1[20]; lk_name(n1, 20, RK_LK + RK_STYL); lk_value(v1, 20, RK_LK + RK_STYL, 7); check(!strcmp(n1, "STYL") && !strcmp(v1, "SUB") && lk_idx_code(LOCK_RUSH_IDX + 1u) == RK_LK + RK_STYL && vp_max(PAR_P2_DEST) == LOCK_RUSH_IDX + 16u, "the LOCKS page: STYL first, by name"); }
         /* Drum 1 a 303: no rumble; back: there */
         a3_machine(0, 1); run_ms(20); check(!rum_on && rk[RK_ON], "Drum 1 a 303: the rumble waits"); a3_machine(0, 0); run_ms(20); check(rum_on, "back to LXR: on again");
         { uint32_t sg = session_sig(); rk[RK_RING] ^= 1u; check(session_sig() != sg, "a rumble knob turned: the session has changed"); }
@@ -474,8 +478,16 @@ int main(int argc, char **argv)
                 proj_new(); check(proj_load(0) == 0, "opened"); run_ms(20);
                 check(rk[RK_ON] && rk[RK_RUMB] == 101u && rk[RK_TONE] == 33u && rk[RK_STYL] == 3u && A3_ON(0) == (int)k && (uint32_t)rum_on == !k,
                       k ? "0.3's with the 303 on Drum 1: the rumble waits under it" : "0.3's with RUMBLE: on, its knobs and style");
+                if (!k) {
+                    uint32_t np = sound_pages(l), dup = 0, q; for (i = 0; i < np; i++) for (q = 0; q < i; q++) dup += l[i][0] == l[q][0] && l[i][1] == l[q][1];
+                    ui.track = 0; ui.mode = M_SOUND; ui.sect = S_MODEL; ui.half = 0; for (i = 0; i < 5u; i++) turn(EN_SELECT, 1);
+                    check(!dup && ui.sect == S_OSC && par[PAR_MODEL1] == 0u, "its pages: each once; SELECT goes on past the rumble's");
+                }
             }
             a3_machine(0, 0); run_ms(10);
+            proj_new(); main_set(&pat[3], 0, 5, 1); par[PAR_MODEL1] = MD_NOISE;
+            (void)lk_put(&pat[3], 0, 5, par_to_autodest(PAR_MDECAY1 + 6u), 77); (void)lk_put(&pat[3], 0, 5, par_to_autodest(PAR_MDECAY1 + 30u), 127); rk_old();
+            check(lk_get(&pat[3], 0, 5, RK_LK + RK_LEN) == 77 && lk_get(&pat[3], 0, 5, RK_LK + RK_STYL) == 8 && lk_get(&pat[3], 0, 5, par_to_autodest(PAR_MDECAY1 + 6u)) < 0, "0.3's step locks of LEN and STYL: the same, in their new place");
         }
         /* it sounds */
         for (k = 0; k < 2u; k++) {

@@ -862,15 +862,18 @@ static int proj_read_payload(uint32_t ver)
         }
     }
 #if FMONACID
+    n = 0;
     if (!pr.err && pr.pos + 4u <= pr.end) {
         pr_bytes(tag, 4);
-        if (!memcmp(tag, "K303", 4))
+        if (!memcmp(tag, "K303", 4)) {
             a3_read();
+            n = 303;
+        }
     }
     if (!pr.err) {
         if (pr.pos + 4u <= pr.end && (pr_bytes(tag, 4), !memcmp(tag, "KRUM", 4)))
             rk_read();
-        else
+        else if (n == 303u)                          /* (0.3's) */
             rk_old();
     }
     rum_set(rk[RK_ON] && !a3_on[0]);

@@ -388,8 +388,8 @@ static __attribute__((noinline)) uint32_t rk_over(uint32_t p, uint32_t v)
         return v;
     k = RK_KICK[i][1];
     x = rk_x(k);
-    if (k == RK_CHOK)
-        return x;
+    if (k == RK_CHOK)                                /* (KIT, OFF, 1 .. 4) */
+        return x ? x - 1u : v;
     if (k == RK_TUNE)
         return v + x < 64u ? 0u : v + x - 64u > 127u ? 127u : v + x - 64u;
     x = rk_knob(x, v > 127u ? 127u : v);

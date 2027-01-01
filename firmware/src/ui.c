@@ -443,7 +443,11 @@ static uint32_t sound_pages(uint8_t list[NSPG][2])
 #endif
     for (i = 0; i < NSORD; i++)
         for (s = SECT_ORDER[i], h = 0; h < 2u; h++)
-            if (sect_half_used(ui.track, s, h)) {
+            if (sect_half_used(ui.track, s, h)
+#if FMONACID
+                && !(h && rk_page(ui.track, s))
+#endif
+                ) {
                 list[n][0] = (uint8_t)s;
                 list[n][1] = (uint8_t)h;
                 n++;
@@ -1372,8 +1376,8 @@ static uint32_t lk_code_idx(uint32_t c)
         return LOCK_RUSH_IDX + 1u + c - A3_LK;
 #endif
 #if FMONACID
-    if (c >= RK_LK && c < RK_LK + RK_N)              /* (.. the rumble's) */
-        return LOCK_RUSH_IDX + 1u + c - RK_LK;
+    if (c > RK_LK && c < RK_LK + RK_N)               /* (.. the rumble's) */
+        return LOCK_RUSH_IDX + c - RK_LK;      /* (from STYL) */
 #endif
     return c == RUSH_CODE ? LOCK_RUSH_IDX : lock_idx_of(autodest_to_par(c));
 }
@@ -1381,7 +1385,7 @@ static uint32_t lk_idx_code(uint32_t i)
 {
 #if FMONACID
     if (i > LOCK_RUSH_IDX)
-        return (A3_ON(ui.track) ? A3_LK : RK_LK) + i - LOCK_RUSH_IDX - 1u;
+        return (A3_ON(ui.track) ? A3_LK : RK_LK + 1u) + i - LOCK_RUSH_IDX - 1u;
 #endif
     return i == LOCK_RUSH_IDX ? RUSH_CODE : i ? par_to_autodest(lock_target_par(i)) : NO_AUTOMATION;
 }
@@ -1784,7 +1788,7 @@ static uint32_t vp_max(uint32_t p)
     case PAR_STEP_PROB: return 100;
     case PAR_STEP_FLAM: return 5;
     case PAR_STEP_SHIFT: return 14;
-    case PAR_P2_DEST: return LOCK_RUSH_IDX + (A3_ON(ui.track) ? 20u : FMONACID && !ui.track && RK_LIVE ? 17u : 0u);   /* (39: RUSH last; FMOnAcid: the 303's) */
+    case PAR_P2_DEST: return LOCK_RUSH_IDX + (A3_ON(ui.track) ? 20u : FMONACID && !ui.track && RK_LIVE ? 16u : 0u);   /* (39: RUSH last; FMOnAcid: the 303's) */
     case PAR_ROLL: return 13;
     case PAR_MORPH: return 255;
     case PAR_BPM: return 255;
@@ -2821,6 +2825,11 @@ static void knob_turn(uint32_t k, int32_t n)
         live_step_sync(shown_pat(), ui.track, ui.step & 63u);
     if (sq.rec && par_lockable(p))                   /* knob movements record to the playing step (REC) */
         seq_record_automation(ui.track, p, (uint32_t)v);
+#if FMONACID
+    if (sq.rec && sq.running && p > VP_RK && p <= VP_RK_LAST && sq.idx[0] >= 0 && main_on(&pat[sq.active], 0, (uint32_t)sq.idx[0]) &&
+        !lk_put(&pat[sq.active], 0, (uint32_t)sq.idx[0], ui_lkc(p), (uint32_t)v))   /* (FMOnAcid: the rumble's knobs too) */
+        live_step_sync(&pat[sq.active], 0, (uint32_t)sq.idx[0]);
+#endif
 }
 
 /* ------------------------------------------------------------ modes --- */

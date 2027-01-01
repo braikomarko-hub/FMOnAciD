@@ -766,8 +766,8 @@ static void viz_model(void)
     int over = v <= 2u && mdl[v].want && !MDL_T(v);   /* 0.15: over the models' limit (rings.c model_limit) */
     m = m < NMODEL ? m : 0u;
 #if FMONACID
-    if (!v && rk[RK_ON])                             /* (FMOnAcid: the rumble on Drum 1) */
-        m = MD_NOISE;
+    if (!v)                                          /* (FMOnAcid: the rumble on Drum 1) */
+        m = rk[RK_ON] ? MD_NOISE : 0u;
 #endif
     vz_panel(over ? "" : m ? (m <= 3u ? "RINGS RESONATOR" : m == MD_NOISE ? (FMONACID ? "KICK + RUMBLE" : "NOISE SOURCE") : m == MD_CLOUD ? "GRANULAR"
                               : !ELIXIR_PARTICLE && m == MD_RAIN ? "RESONATOR"
