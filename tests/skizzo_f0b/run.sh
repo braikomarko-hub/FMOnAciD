@@ -10,7 +10,11 @@
 #           parameters as they were after it. With MODEL (model_v7's directory in octabam, and O3K_LIB, its libo3k.so):
 #           the core's samples against the OCTA303 model too
 #   test 4: an old voice and a new one linked (choke, cross modulation, LFO, velocity, retrigger, decimation of all)
-# Written by Claude (Anthropic) for Marko Brajkovic.
+#   test 5: random sessions, the old voice against the new one in its place, with every kind of link on
+#   test 6: random sessions on the six old voices (locks, morph, kits, rumble, 303s): the same bytes as 90de312
+#   test 7: the review's findings one by one (locks, a new project, a held 303 note, the kick ducking T8)
+#   SEEDS (30): how many of each
+# Written by Claude (Anthropic) for Marko Brajkovic; tests 5 and 6 come from its independent review.
 set -e
 cd "$(dirname "$0")/../.."
 O=build/f0b
@@ -69,7 +73,7 @@ done
 if cmp -s r_mix.bin q_mix.bin; then echo "FAIL: test 3's control did not differ"; exit 1; fi
 echo "ok: test 3: the 303 the same on the eight voices; control differs"
 if [ -n "$MODEL" ]; then
-    for v in 0 1 2 3 4 5 6 7; do ./t3 $v m m; python3 ../../tools/fmonacid/check_acid303.py "$MODEL" - seq m_ev.txt m_y.raw | tail -1; done
+    for v in 0 1 2 3 4 5 6 7; do ./t3 $v m m; python3 ../../tools/fmonacid/check_acid303.py "$MODEL" - seq m_ev.txt m_y.raw > m_log.txt; tail -1 m_log.txt; done
 fi
 n=0
 for k in 5 0; do for s in 0 1 2 3 4 5 6 7 8 9; do
@@ -78,3 +82,36 @@ for k in 5 0; do for s in 0 1 2 3 4 5 6 7 8 9; do
 done; done
 echo "test 4: $n of 20 links the same, their controls different"
 [ $n = 20 ]
+cd ../..
+SEEDS=${SEEDS:-30}
+$CC $F -DSKIZZO=1 tests/skizzo_f0b/t5.c -o $O/t5 -lm
+rm -rf build/ref_src/t && mkdir -p build/ref_src/tests/skizzo_f0b
+cp tests/skizzo_f0b/t6.c tests/skizzo_f0b/t6_ops.h tests/skizzo_f0b/host.h tests/skizzo_f0b/eng_host.h build/ref_src/tests/skizzo_f0b/
+: > build/ref_src/firmware/src/skizzo_eng.c
+$CC -O2 -w -DSKIZZO=0 -I build/gen -I build/ref_src/firmware/src build/ref_src/tests/skizzo_f0b/t6.c -o $O/t6_ref -lm
+for k in 0 1; do $CC $F -DSKIZZO=$k -DSK_GATE_031 tests/skizzo_f0b/t6.c -o $O/t6_$k -lm; done
+cd $O
+bad=0
+for k in 5 0; do for fl in 0 3 4 7 15; do
+    n=0
+    for s in $(seq 1 $SEEDS); do
+        ./t5 $k x $s $fl x5.bin; ./t5 $k y $s $fl y5.bin
+        if cmp -s x5.bin y5.bin; then n=$((n + 1)); fi
+    done
+    echo "test 5, old voice $k, flags $fl: $n of $SEEDS sessions identical"
+    [ $n = $SEEDS ] || bad=1
+done; done
+for k in 0 1; do
+    n=0
+    for s in $(seq 1 $SEEDS); do
+        [ $k = 1 ] || ./t6_ref $s r6_$s.bin
+        ./t6_$k $s t6.bin
+        if cmp -s r6_$s.bin t6.bin; then n=$((n + 1)); fi
+    done
+    echo "test 6, SKIZZO=$k: $n of $SEEDS sessions identical to $REF"
+    [ $n = $SEEDS ] || bad=1
+done
+cd ../.. && $CC $F -DSKIZZO=1 tests/skizzo_f0b/t7.c -o $O/t7 -lm && cd $O
+./t7 || bad=1
+rm -f r6_*.bin t6.bin x5.bin y5.bin
+exit $bad

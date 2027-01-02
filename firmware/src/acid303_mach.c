@@ -22,6 +22,9 @@ static volatile uint8_t sk_all_b;                    /* (skizzo_eng.c) */
 #define A3_P(i, vi) (A3_POST[i] + (vi))
 #define A3_PAR(vi) par
 #endif
+#if SKIZZO
+static void sk_b_init(void);                         /* (skizzo_eng.c) */
+#endif
 static void a3_repost(uint32_t vi)                   /* the voice's knobs sound again */
 {
 #if SKIZZO
@@ -63,6 +66,9 @@ static void a3_defaults(void)                        /* every track the LXR's; t
         for (i = 0; i < A3_NPOST; i++)
             a3_oth[vi][i] = (uint8_t)(i < A3_NHEARD ? a3_mix(k, i, vi) : 0u);
     }
+#if SKIZZO
+    sk_b_init();                                     /* (bank A's comes with the kit loaded next; bank B's is here) */
+#endif
 }
 static void a3_machine(uint32_t vi, int on)
 {

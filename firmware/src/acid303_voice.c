@@ -13,7 +13,13 @@
 #define A3_INC0 6370029u                             /* note 60 plays C2, 65.406 Hz: floor(f / 44100 * 2^32) */
 #define A3_AUTO_OFF 60u                              /* blocks (87 ms) */
 static a3_t a3v[A3_NV];                                 /* (plain RAM: .ram_buf is full) */
-static uint8_t a3_on[A3_NV] __attribute__((aligned(4))), a3_accent[A3_NV], a3_owned[A3_NV], a3_tmo[A3_NV];
+static uint8_t a3_on[A3_NV], a3_accent[A3_NV], a3_owned[A3_NV], a3_tmo[A3_NV];
+#if SKIZZO
+static inline uint32_t a3_any(void)
+{
+    return (uint32_t)(a3_on[0] | a3_on[1] | a3_on[2] | a3_on[3] | a3_on[4] | a3_on[5] | a3_on[6] | a3_on[7]);
+}
+#endif
 /* the knobs: Cutoff Reso Env Decay Accent Wave (0 saw, 1 square) Tune (64: in tune, 10 cents a step), dEVILish's twelve
  * (A3K_DV: OVDR FM TRCK VDEC SLID ADEC SATK SWP SPD MUFF CUTX ENVX) and its switch. a3_lk: the playing step's locks
  * (255 none); a3_app: what the voice has */

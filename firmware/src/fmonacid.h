@@ -24,7 +24,7 @@
 #define A3_ON(vi) ((vi) < A3_NV && a3_on[vi])          /* the track is a 303 (acid303_voice.c) */
 #define RK_LIVE (rum_on)                             /* the rumble sounds (rumble.c) */
 #if SKIZZO
-#define A3_MASK() (*(const uint32_t *)(const void *)&a3_on[0] | *(const uint32_t *)(const void *)&a3_on[4])   /* any 303 (not a mask) */
+#define A3_MASK() a3_any()                           /* any 303 (not a mask): acid303_voice.c */
 #else
 #define A3_MASK() ((uint32_t)a3_on[0] | (uint32_t)a3_on[1] << 1 | (uint32_t)a3_on[2] << 2)   /* the 303 tracks */
 #endif

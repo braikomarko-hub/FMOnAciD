@@ -342,7 +342,7 @@ static void flt_key(svf_t *f, uint32_t note)
     }
 }
 
-static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
+static void voice_trigger_b(uint32_t track, uint32_t vel, uint32_t note)   /* (its voice's bank picked) */
 {
     uint32_t vi = TRK_V(track);
     voice_t *v = &vc[vi];
@@ -416,6 +416,25 @@ static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
     v->tr.phase = 0;
     v->snap = 65536;
     voice_pan_latch(v);
+}
+
+#if SKIZZO
+static void sk_bank(uint32_t b);                     /* (sound.c) */
+#endif
+/* a track's hit. SkiZzo: it picks its voice's bank, so it is the audio interrupt's alone (the main loop must never
+ * leave bank A: sk_bank) */
+static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
+{
+#if SKIZZO
+    int b = TRK_V(track) == SK_V_HAT2 || TRK_V(track) == SK_V_DRUM4;
+    if (b)
+        sk_bank(1);
+    voice_trigger_b(track, vel, note);
+    if (b)
+        sk_bank(0);
+#else
+    voice_trigger_b(track, vel, note);
+#endif
 }
 
 /* 19b: GATE. A note held (on: the voice's GATE on) or let go: the amp EG's top held until then, then its decay */
@@ -1235,7 +1254,6 @@ static void voices_block(void)
     voice_filter_mods();                             /* random per hit, cross modulation's FILTER */
 #if SKIZZO
     sk_bank(1);                                      /* (SkiZzo: bank B's two voices) */
-    modnodes_block();
     voice_filter_mods();
     sk_bank(0);
 #endif

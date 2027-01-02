@@ -37,7 +37,7 @@ int main(int argc, char **argv)
     if (link)
         switch (s) {
         case 0: case 1: P(PAR_CHOKE1 + K, 1); par_set(PAR_CHOKE1 + 4, 1); break;
-        case 2: case 3: case 4: P(PAR_XSRC1 + K, 4); P(PAR_XMODE1 + K, s - 2u); P(PAR_XAMT1 + K, 110); break;
+        case 2: case 3: case 4: P(PAR_XSRC1 + K, 4); par_set(PAR_RND_FILTER1 + 3, 90); P(PAR_XMODE1 + K, s - 2u); P(PAR_XAMT1 + K, 110); break;
         case 5: for (t = 0; t < NUM_TARGETS_X && mod_dest(t, 3) != PAR_VOL4; t++) ;
             P(PAR_VOICE_LFO1 + K, 4); P(PAR_TARGET_LFO1 + K, t); P(PAR_AMOUNT_LFO1 + K, 100); break;
         case 6: for (t = 0; t < 256 && mod_dest(t, 4) != PAR_FILTER_FREQ_5; t++) ;

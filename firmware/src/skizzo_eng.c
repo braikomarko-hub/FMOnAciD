@@ -59,17 +59,7 @@ static void sk_service_b(void)
     }
     sk_bank(0);
 }
-static int sk_voice_b(uint32_t vi) { return vi == SK_V_HAT2 || vi == SK_V_DRUM4; }
-/* a track's hit (the audio interrupt's) */
-static void sk_trigger(uint32_t track, uint32_t vel, uint32_t note)
-{
-    int b = sk_voice_b(TRK_V(track));
-    if (b)
-        sk_bank(1);
-    voice_trigger(track, vel, note);
-    if (b)
-        sk_bank(0);
-}
+#define sk_trigger voice_trigger                     /* (a hit picks its bank: voices.c) */
 /* bank B as new: the init kit's values (before the audio runs, or with it held) */
 static void sk_b_init(void)
 {
@@ -88,7 +78,12 @@ static void sk_b_take(uint32_t s)
     uint32_t p;
     for (p = 0; p < NPAR; p++)
         if (par_sound(p) && par_voice(p) == s)
-            *sk_kpar(1, p, 1) = *sk_kpar(0, p, 1);
+        {
+            uint32_t x = *sk_kpar(0, p, 1);
+            if (x == s + 1u && (p == PAR_XSRC1 + s || p == PAR_RETRIGGER_LFO1 + s || p == PAR_L2RTRG1 + s))
+                x = VX_B[s] + 1u;                    /* (its own name: the new voice's) */
+            *sk_kpar(1, p, 1) = (uint8_t)x;
+        }
     sk_all_b = 1;
 }
 #endif

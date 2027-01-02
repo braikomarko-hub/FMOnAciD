@@ -125,9 +125,10 @@ static void sk_bank(uint32_t b)
     mod_touched = mod_touched_bk[b];
     vx = b ? VX_B : VX_A;
 }
-/* a voice named 1..6 by voice s's knob (the cross modulation's source, an LFO's retrigger): its own name is itself, in
- * either bank; any other is the kit's voice */
-static inline uint32_t sk_vn(uint32_t x, uint32_t s) { return x == s + 1u ? VX(s) + 1u : x; }
+/* a voice named by a knob (the cross modulation's source, an LFO's retrigger): 1..6 the kit's, 7 the second hi-hat, 8 the
+ * fourth drum, in either bank; none past them. A sound taken by a new voice has its own name changed (skizzo_eng.c) */
+static inline uint32_t sk_vn(uint32_t x) { return x <= 8u ? x : 0u; }
+#define SK_VMAX 8u
 static const uint8_t SK_SLOT[8] = {0, 1, 2, 3, 4, 5, 5, 0};   /* a voice's place in the LXR's numbering .. */
 #define SK_BANK(vi) ((vi) >= 6u)                     /* .. and its bank */
 static uint32_t par_voice(uint32_t p);           /* (params.c) */
@@ -136,7 +137,8 @@ static inline int sk_b_skip(uint32_t p) { uint32_t v = par_voice(p); return pbk 
 #define NV6 NVOICE
 #define VX(i) (i)
 #define pbk 0
-#define sk_vn(x, s) (x)
+#define sk_vn(x) (x)
+#define SK_VMAX 6u
 #define sk_b_skip(p) 0
 static uint8_t par[NPAR];                        /* the edit buffer (activeParameters, then Elixir's) */
 #endif
@@ -483,6 +485,15 @@ static uint32_t pick(uint32_t itg, uint32_t q16, int mod, uint32_t n)
     return itg;
 }
 
+/* a retrigger modulated: 0..6 (at the very top the LXR's 7, nobody: SkiZzo's 7 is somebody) */
+static inline uint32_t sk_m7(int32_t f)
+{
+    uint32_t v = (7u * (uint32_t)f) >> 16;
+#if SKIZZO
+    v = v > 6u ? 0u : v;
+#endif
+    return v;
+}
 #define MOD_DEC_MAX 120u                             /* (an amp decay of 120: ~25 s) */
 /* midiParser_ccHandler: the parameter p at the value itg (0..127, its menu index, ..) / q16 (0..1, Q16);
  * mod: a modulator's value (the LXR's isFloatModulator) */
@@ -622,7 +633,7 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         return;
     }
     if (p >= PAR_RETRIGGER_LFO1 && p <= PAR_RETRIGGER_LFO6) {
-        vc[VX(p - PAR_RETRIGGER_LFO1)].lfo.retrig = (uint8_t)sk_vn(mod ? (7u * (uint32_t)f) >> 16 : itg, p - PAR_RETRIGGER_LFO1);
+        vc[VX(p - PAR_RETRIGGER_LFO1)].lfo.retrig = (uint8_t)sk_vn(mod ? sk_m7(f) : itg);
         return;
     }
     if (p >= PAR_SYNC_LFO1 && p <= PAR_SYNC_LFO6) {
@@ -877,7 +888,7 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         vc[VX(p - PAR_CHOKE1)].choke_grp = (uint8_t)(itg > 4u ? 0u : itg);
         break;
     case PAR_XSRC1: case PAR_XSRC1 + 1: case PAR_XSRC1 + 2: case PAR_XSRC1 + 3: case PAR_XSRC1 + 4: case PAR_XSRC1 + 5:
-        vc[VX(p - PAR_XSRC1)].xsrc = (uint8_t)sk_vn(itg > 6u ? 0u : itg, p - PAR_XSRC1);
+        vc[VX(p - PAR_XSRC1)].xsrc = (uint8_t)sk_vn(itg > SK_VMAX ? 0u : itg);
         break;
     case PAR_XMODE1: case PAR_XMODE1 + 1: case PAR_XMODE1 + 2: case PAR_XMODE1 + 3: case PAR_XMODE1 + 4:
     case PAR_XMODE1 + 5:
@@ -906,7 +917,10 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
     case PAR_GATE1: case PAR_GATE1 + 1: case PAR_GATE1 + 2: case PAR_GATE1 + 3: case PAR_GATE1 + 4: case PAR_GATE1 + 5:
         vc[VX(p - PAR_GATE1)].gate = (uint8_t)(pick(itg ? 1u : 0u, (uint32_t)f, mod, 2) != 0u);
         if (!vc[VX(p - PAR_GATE1)].gate)                 /* (off: a note held lets go) */
-            voice_hold_v(VX(p - PAR_GATE1), 0);
+#if SKIZZO && !defined(SK_GATE_031)                  /* (SK_GATE_031: tests, 0.3.1's way) */
+            if (!A3_ON(VX(p - PAR_GATE1)))           /* (GATE is the LXR's: a 303's note plays on) */
+#endif
+                voice_hold_v(VX(p - PAR_GATE1), 0);
         break;
     default:
         if (p >= PAR_L2RATE1 && p < PAR_INS1) {     /* 25b: LFO 2, as LFO 1's (its target: its own voice's) */
@@ -919,7 +933,7 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
             case 3: l->wave = (uint8_t)pick(itg < NLFO ? itg : 0u, (uint32_t)f, mod, NLFO); break;
             case 4: lfo_mode_set(l, pick(itg < NLFOMODE ? itg : 0u, (uint32_t)f, mod, NLFOMODE)); break;
             case 5: l->sync = (uint8_t)(itg < NSYNC ? itg : 0u); lfo_update_inc(l); break;   /* (1.5: was 11: 3/4 .. free) */
-            case 6: l->retrig = (uint8_t)sk_vn(mod ? (7u * (uint32_t)f) >> 16 : itg > 6u ? 0u : itg, vi); break;
+            case 6: l->retrig = (uint8_t)sk_vn(mod ? sk_m7(f) : itg > SK_VMAX ? 0u : itg); break;
             default: l->offset = f >= 65536 ? 0xFFFFFFFFu : (uint32_t)f << 16; break;
             }
             break;
@@ -1025,13 +1039,58 @@ out:;
 #endif
 }
 static void modnode_update(modnode_t *m, int32_t val) { modnode_move(m, val, -1); }
-#if SKIZZO                                           /* (two nodes of bank B on the same number: both on its own voice's or both on the kit's) */
-#define SK_SAME(o, m) (!pbk || (par_voice((m)->dest) == (o)->own) == (par_voice((m)->dest) == (m)->own))
-#else
-#define SK_SAME(o, m) 1
-#endif
 /* once a block, before the voices: what was modulated goes back to its value, then the velocity and the LFOs move
  * their targets again (modNode_resetTargets, modNode_reassignVeloMod, lfo_dispatchNextValue) */
+#if SKIZZO
+/* (SkiZzo: the eight voices in one pass, as the six were: every value back first, then every velocity, every LFO 1,
+ * every LFO 2; each voice's with its own bank picked) */
+static void modnodes_back(void)
+{
+    uint32_t w;
+    for (w = 0; w < (NPAR + 31) / 32; w++) {
+        uint32_t m = mod_touched[w];
+        mod_touched[w] = 0;
+        while (m) {
+            uint32_t b = (uint32_t)__builtin_ctz(m);
+            m &= m - 1u;
+            snd_refresh(w * 32u + b);
+        }
+    }
+}
+/* the bank voice i's node m moves its target in (modnode_move) */
+static uint32_t sk_node_bank(uint32_t i, const modnode_t *m) { return SK_BANK(i) && par_voice(m->dest) == m->own; }
+static void modnodes_block(void)
+{
+    /* (the order: a new voice beside the old one of its kind, so it takes its turn: on one target the last moves it) */
+    static const uint8_t O[8] = {V_DRUM1, SK_V_DRUM4, V_DRUM2, V_DRUM3, V_SNARE, V_CYM, V_HAT, SK_V_HAT2};
+    uint32_t i;
+    modnodes_back();
+    sk_bank(1);
+    modnodes_back();
+    for (i = 0; i < 8u; i++) {
+        sk_bank(SK_BANK(O[i]));
+        modnode_update(&velo_mod[O[i]], velo_mod[O[i]].last);
+    }
+    for (i = 0; i < 8u; i++) {
+        sk_bank(SK_BANK(O[i]));
+        modnode_update(&lfo_mod[O[i]], lfo_calc(&vc[O[i]].lfo));
+    }
+    for (i = 0; i < 8u; i++) {                       /* (LFO 2: as below) */
+        modnode_t *m = &lfo2_mod[O[i]];
+        uint32_t mb = sk_node_bank(O[i], m);
+        int32_t from = -1, j;
+        for (j = 23; m->dest && from < 0 && j >= 0; j--) {
+            uint32_t k = O[(uint32_t)j & 7u];
+            const modnode_t *o = j >= 16 ? &lfo2_mod[k] : j >= 8 ? &lfo_mod[k] : &velo_mod[k];
+            if ((j < 16 || j - 16 < (int32_t)i) && o->dest == m->dest && o->nv >= 0 && sk_node_bank(k, o) == mb)
+                from = o->nv;
+        }
+        sk_bank(SK_BANK(O[i]));
+        modnode_move(m, lfo_calc(&vc[O[i]].lfo2), from);
+    }
+    sk_bank(0);
+}
+#else
 static void modnodes_block(void)
 {
     uint32_t w, i;
@@ -1055,12 +1114,13 @@ static void modnodes_block(void)
         for (j = (int32_t)(3u * NV6) - 1; m->dest && from < 0 && j >= 0; j--) {
             const modnode_t *o = j >= 2 * NV6 ? &lfo2_mod[VX(j - 2 * NV6)] : j >= NV6 ? &lfo_mod[VX(j - NV6)]
                                                                                            : &velo_mod[VX(j)];
-            if (o != m && (j < 2 * NV6 || j - 2 * NV6 < (int32_t)i) && o->dest == m->dest && o->nv >= 0 && SK_SAME(o, m))
+            if (o != m && (j < 2 * NV6 || j - 2 * NV6 < (int32_t)i) && o->dest == m->dest && o->nv >= 0)
                 from = o->nv;
         }
         modnode_move(m, lfo_calc(&vc[VX(i)].lfo2), from);
     }
 }
+#endif
 /* after modnodes_block: each voice's cutoff moved by its hit's random offset and by its cross-mod source's envelope
  * (XM_FILTER: last block's, voices.c venv), from where the kit, the locks and the LFO put it; back next block */
 static void voice_filter_mods(void)
@@ -1131,8 +1191,13 @@ static void auto_step(uint32_t t, uint32_t n, const uint16_t *c, const uint8_t *
 #if FMONACID
     if (A3_ON(TRK_V(t)))                             /* (FMOnAcid: the 303's own knobs' locks) */
         a3v_locks(TRK_V(t), n, c, v);
-    else if (!t && rum_on)                           /* (.. the rumble's) */
+    else if (!TRK_V(t) && rum_on)                    /* (.. the rumble's) */
         rk_locks(n, c, v);
+#endif
+#if SKIZZO
+    if (SK_BANK(TRK_V(t)))                           /* (SkiZzo: the LXR's knobs have locks in the kit's bank alone: a new
+                                                      * voice's track has the 303's only) */
+        return;
 #endif
     for (i = 0; i < LK_STEP; i++) {
         old[i] = auto_par[t][i];
