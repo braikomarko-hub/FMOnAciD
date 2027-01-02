@@ -5,6 +5,7 @@ import sys
 rd = lambda f: [tuple(map(int, l.split())) for l in open(f)]
 a, b = rd(sys.argv[1]), rd(sys.argv[2])
 if b and b[0][:2] == (0, 2): b = b[1:]               # (FMOnAcid's start lets every gate go first)
+if a and a[0][:2] == (0, 2): a = a[1:]               # (.. and SkiZzo's)
 ka, kb = [x[1:] for x in a if x[1] != 3], [x[1:] for x in b if x[1] != 3]
 tk = int(44100 * 600 * 65536 // (int(sys.argv[3]) * 10 * 96)) / 65536
 up = lambda x: -(-round(x * 65536) // (64 << 16)) * 64

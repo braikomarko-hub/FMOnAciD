@@ -48,6 +48,12 @@ static void draw_header(void)
     } else if (ui.new_ask) {
         put_str(pg, "NEW PROJECT?  OCT+ = YES", sizeof pg);
         msg = 2;
+    } else if (ui.over_ask) {
+        put_str(pg, "WRITE OVER IT?  SAVE = YES", sizeof pg);
+        msg = 2;
+    } else if (ui.load_ask) {
+        put_str(pg, "NOT SAVED!  OCT+ = LOAD", sizeof pg);
+        msg = 2;
     } else if (ui.pick) {
         put_str(pg, ui.pick == 2u ? "MACHINE:  303" : "MACHINE:  LXR", sizeof pg);
         msg = 1;
@@ -59,6 +65,8 @@ static void draw_header(void)
         msg = 1;
     } else if (ui.pre_show && sk_pre[t] < sk_pre_n(t)) {
         sk_pre_name(t, sk_pre[t], pg);
+        if (sk_ed[t])
+            put_str(pg + str_len(pg), ", YOURS", 8);
         msg = 1;
     } else if (ui.page == PG_HOME) {
         put_str(pg, wr ? "WRITE" : sk_a3(t) ? "LINE" : "GRID", sizeof pg);
@@ -318,12 +326,12 @@ static void draw_line(void)
             cv_text(70, 2, &AF_M, b, C_NOTE);
             cv_text(112, 5, &AF_S, ui_wr() ? "key = note   LFO = rest" : "PRESETS, OCT = note", T_MID);
         } else {
-            cv_rect(16, 9, 10, 5, C_NOTE);
-            cv_text(30, 5, &AF_S, "note", T_MID);
-            cv_rect(66, 7, 10, 8, C_ACC);
-            cv_text(80, 5, &AF_S, "accent", T_MID);
-            cv_rect(126, 10, 12, 2, C_SLD);
-            cv_text(142, 5, &AF_S, "slide", T_MID);
+            cv_rect(4, 9, 10, 5, C_NOTE);
+            cv_text(17, 5, &AF_S, "note", T_MID);
+            cv_rect(50, 7, 10, 8, C_ACC);
+            cv_text(63, 5, &AF_S, "accent", T_MID);
+            cv_rect(108, 10, 12, 2, C_SLD);
+            cv_text(123, 5, &AF_S, "slide", T_MID);
             cv_text_r(236, 5, &AF_S, a, T_THEME, T_BG);
         }
         cv_blit(0, BODY_Y + 131u);
@@ -516,8 +524,8 @@ static void draw_dx(void)
         return;
     lcd_fill(0, 0, 240, 240, T_BG);
     draw_text_box(0, 20, 240, &AF_M, "OTHER PROJECTS HERE", T_REC, 1);
-    draw_text_box(0, 52, 240, &AF_S, "Another firmware (FMOnAcid, Elixir", T_TEXT, 1);
-    draw_text_box(0, 68, 240, &AF_S, "or Wyrd) left its projects here.", T_TEXT, 1);
+    draw_text_box(0, 52, 240, &AF_S, "Another firmware (FMOnAcid, Elixir,", T_TEXT, 1);
+    draw_text_box(0, 68, 240, &AF_S, "Wyrd, a newer SkiZzo) left them.", T_TEXT, 1);
     draw_text_box(0, 92, 240, &AF_S, "OCT-  keep them: SkiZzo plays", T_THEME, 1);
     draw_text_box(0, 108, 240, &AF_S, "but saves nothing", T_THEME, 1);
     draw_text_box(0, 136, 240, &AF_S, ui.dx_ask == 2u ? "OCT+ AGAIN: ERASE THEM FOR GOOD" : "OCT+  erase them (asked again)",

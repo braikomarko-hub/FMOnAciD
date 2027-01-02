@@ -93,7 +93,7 @@ static void sk_tap(uint32_t t, uint32_t s)
     uint32_t v = p->v[t][s], n = p->n[t][s], on = v & SK_ON;
     sk_keep_hand(t);
     if (!sk_a3(t)) {
-        p->v[t][s] = (uint8_t)(v ^ SK_ON);
+        p->v[t][s] = (uint8_t)(v & SK_VEL ? v ^ SK_ON : SK_ON | SK_VDEF);
         return;
     }
     /* rest, note, slide, accent, accent + slide, rest */
@@ -335,7 +335,7 @@ static void sk_tool(uint32_t t, uint32_t k)
         break;
     default:
         for (s = 0; s < SK_NSTEP; s++)
-            sk_bv[s] = SK_VDEF, sk_bn[s] &= 0x7Fu;
+            sk_bv[s] = s < L || s < 16u ? SK_VDEF : 0u, sk_bn[s] &= 0x7Fu;
         break;
     }
     sk_put(t);

@@ -2,6 +2,7 @@
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#define A3_TAP
 #include "lib.h"
 static int32_t blk[BLOCK * 2];
 static uint32_t r_ = 1;
@@ -13,6 +14,11 @@ static unsigned long step_at(uint32_t k, uint32_t sw)   /* the sample of the blo
     uint64_t q = tk * sk.tick_q16;                       /* (tick n at n x tick_q16; the first at once) */
     return (unsigned long)((q + (BLOCK << 16) - 1) / (BLOCK << 16) * BLOCK);
 }
+static int a3_open[8];                               /* each 303's gate, from what its voice is told */
+static void a3_tap_ev(uint32_t vi, uint32_t ev, int32_t a, uint32_t b, uint32_t c, uint32_t d)
+{ (void)a; (void)b; (void)c; (void)d; if (ev == 0u) a3_open[vi] = 1; if (ev == 2u) a3_open[vi] = 0; }
+static void a3_tap_y(uint32_t vi, const int32_t *y) { (void)vi; (void)y; }
+static uint32_t open303(void) { uint32_t i, n = 0; for (i = 0; i < 8; i++) n += a3_on[i] && a3_open[i]; return n; }
 static void clean(void) { proj_new(); tap_n = 0; blocks(4); }
 static int play_check(uint32_t steps, uint32_t sw, const char *what)   /* every hit = a written step, at its time; none missing */
 {
@@ -95,6 +101,7 @@ int main(void)
             clean(); fill(); sk_play(); blocks(200 + rnd(900)); sk_stop();
             blocks(1);
             for (t = 0; t < 8; t++) g += sk.glen[t] || sk.hear_left[t];
+            g += open303();                              /* (the 303s' own gates, not the sequencer's counters) */
             g += sk.tie != 0;
             par_bk[0][PAR_REV_LEVEL] = 0; par_bk[0][PAR_DLY_LEVEL] = 0; snd_post_all();
             blocks(FS * 12 / BLOCK);                     /* (the longest LXR decay is its own) */
@@ -147,6 +154,7 @@ int main(void)
             if (!(c % 5)) blocks(1);
         }
         printf("    %lu steps in %u clocks; tempo read %u.%u\n", tap_n, c, sk.ext_x10 / 10, sk.ext_x10 % 10);
+        check(sk.ext_x10 > 1225 && sk.ext_x10 < 1240, "7: the tempo read within 1 % of the 123.2 sent");
         check(tap_n == 32, "7: 192 clocks are 32 steps");
         {   int inorder = 1; for (i = 0; i < tap_n; i++) inorder &= tap[i].s == i % 16; check(inorder, "7: in order"); }
         midi_enqueue(0xF | 0xFC << 8, 1); blocks(2);
@@ -166,6 +174,32 @@ int main(void)
         midi_enqueue(0x9 | 0x94 << 8 | 30u << 16 | 100u << 24, 1); blocks(2);
         midi_enqueue(0x8 | 0x84 << 8 | 30u << 16, 1); blocks(2);
         check(trig_count[4] == c + 1 && !sk.mkey[4], "7: a note below the 303's range: played at its lowest, and let go");
+    }
+    {   /* the review's: gates at a start, a lost clock, the swing after an odd pattern, TEMPO left, PUMP */
+        clean(); sk_hear(4, 57, 100); blocks(3); i = open303(); memset(P->v, 0, sizeof P->v); sk_play(); blocks(2);
+        check(i == 1 && !open303(), "4: PLAY over a note heard while stopped: its gate closed");
+        sk_stop(); sg.bpm = SK_BPM_EXT; blocks(2); P->v[4][0] = 228; P->n[4][0] = 57 | 128;
+        midi_enqueue(0xF | 0xFA << 8, 1); midi_enqueue(0xF | 0xF8 << 8, 1); blocks(3); i = open303(); blocks(FS * 11 / 10 / BLOCK);
+        check(i == 1 && !open303() && sk.running, "7: the clock lost in a slide: the gate closed after a second");
+        sk_stop(); P->v[4][0] = 228; P->n[4][0] = 57; midi_enqueue(0xF | 0xFA << 8, 1); midi_enqueue(0xF | 0xF8 << 8, 1); blocks(3); i = open303(); blocks(FS * 11 / 10 / BLOCK);
+        check(i == 1 && !open303(), "7: .. and in a plain note"); sk_stop();
+        sg.bpm = 120; blocks(2); midi_enqueue(9 | 0x94 << 8 | 60u << 16 | 90u << 24, 1); blocks(2); i = sk.mkey[4]; sk_play(); check(i && !sk.mkey[4] && !open303(), "7: PLAY lets a held MIDI key go"); sk_stop();
+        clean();
+        for (i = 50; i <= 80; i += 10) {
+            uint32_t k, bad = 0, d1, d2; double tk;
+            clean(); sg.swing = (uint8_t)i; tk = sk.tick_q16 / 65536.0;
+            for (s = 0; s < 64; s++) sk_pat[0].v[0][s] = sk_pat[1].v[0][s] = 228;
+            for (t = 0; t < 8; t++) sk_pat[0].len[t] = 15; sk_pat[0].len[0] = 17;
+            tap_n = 0; sk_play(); blocks(400); sk_pat_go(1); while (sk.pat == 0) blocks(1); blocks(3000);
+            for (k = 17; k + 2 < tap_n; k += 2) { d1 = tap[k + 1].at - tap[k].at; d2 = tap[k + 2].at - tap[k + 1].at;
+                bad += d1 + 130 < (24 + (i - 50) * 48 / 100) * tk || d2 > (24 - (i - 50) * 48 / 100) * tk + 130; }
+            bad += tap[17].at - tap[16].at > 24 * tk + 130 || tap[17].at - tap[16].at + 130 < 24 * tk;
+            sprintf(b, "2: swing %u %% kept after a pattern of 17 steps", i); check(!bad && tap_n > 25, b); sk_stop();
+        }
+        clean(); sk_play(); blocks(10); for (i = 0; i < 300; i++) kn_turn(KX(X_TEMPO), 0, -1, 4); blocks(5);
+        check(sk.running && sg.bpm == 30, "8: TEMPO all the way left while playing: 30, still playing"); sk_stop(); kn_turn(KX(X_TEMPO), 0, -1, 1); check(sg.bpm == SK_BPM_EXT, "8: .. stopped: MIDI");
+        clean(); for (s = 0; s < 16; s += 4) P->v[0][s] = 228; sg.pump = 127; sk_play(); blocks(3); i = pump_g1; blocks((uint32_t)(50 * (sk.tick_q16 >> 16) / BLOCK)); 
+        check(i < 200 && pump_g1 > 32700, "PUMP 127: the kick takes the others down, back after an 8th"); sg.pump = 0; blocks(100); check(pump_g1 == 32768, "PUMP 0: nothing"); sk_stop();
     }
     printf("t_seq: %d ok, %d failed\n", oks, fails);
     return fails != 0;

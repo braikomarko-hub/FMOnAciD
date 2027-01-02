@@ -79,7 +79,7 @@ int main(void)
     /* ---- bars ---- */
     black(1); down(B_OCTDN); turn(EN_K3, 30); up(B_OCTDN); check(P->len[1] == 48, "8: T2 48 steps");
     turn(EN_SELECT, 2); check(ui.bar == 2, "8: SELECT: the bar"); white(1); check(ON(1, 33), "8: a tap there: step 34"); turn(EN_SELECT, 2); check(ui.bar == 2, "8: no bar past the end");
-    { sk_pat_t *p = P; memset(p->v[3], 100, 64); p->v[3][2] = 220; p->len[3] = 16; black(3); down(B_OCTDN); turn(EN_K3, 48); up(B_OCTDN);
+    { sk_pat_t *p = P; memset(p->v[3], 100, 16); memset(p->v[3] + 16, 0, 48); p->v[3][2] = 220; p->len[3] = 16; black(3); down(B_OCTDN); turn(EN_K3, 48); up(B_OCTDN);
       check(p->len[3] == 64 && ON(3, 18) && ON(3, 34) && ON(3, 50) && hits(3) == 4, "8: lengthened: the first bar repeated"); }
     /* ---- patterns ---- */
     press(B_SEQ); white(4); check(sk.pat == 4, "8: PATTERN page, white 5"); down(B_SEQ); white(0); up(B_SEQ); check(sk.pat == 0 && ui.page == PG_PAT, "8: SEQ held + white 1"); press(B_HOME);
@@ -121,7 +121,7 @@ int main(void)
                100.0 * notes / st, 100.0 * acc / notes, 100.0 * sld / notes, lo, hi, 100 * chg / st);
         check(!bad && lo >= 36 && hi <= 120, "11: 29 scales x 12 roots: every note in the scale, the root first");
         check(100 * chg / st > 27 && 100 * chg / st < 33, "11: a variation changes 30 % +- 3 of the steps");
-        for (t = 0, bad = 0; t < 8; t++) for (k = 0; k < 500; k++) { if (sk_a3(t)) continue; P->len[t] = (uint8_t)(1 + k % 64); sk_tool(t, TL_NEW); n = 0; for (s = 0; s < P->len[t]; s++) n += ON(t, s); bad += !n; was = *P; sk_tool(t, TL_VARY); bad += !only(t) || !memcmp(was.v[t], P->v[t], 64) && 0; }
+        for (t = 0, bad = 0; t < 8; t++) for (k = 0; k < 500; k++) { if (sk_a3(t)) continue; P->len[t] = (uint8_t)(1 + k % 64); sk_tool(t, TL_NEW); n = 0; for (s = 0; s < P->len[t]; s++) n += ON(t, s); bad += !n; was = *P; sk_tool(t, TL_VARY); bad += !only(t); }
         check(!bad, "11: rhythms: never empty, one track only");
     }
     /* ---- 12: PRESETS ---- */
@@ -152,7 +152,14 @@ int main(void)
                 } }
             check(!mute && sil == 2, "12: no silent sound under the encoder");
         }
-        /* and heard: the other seven's own voices, sample by sample, whatever T1's sound is */
+        {   /* an edited sound under PRESETS */
+            uint16_t k[4]; uint8_t a[2][NPAR];
+            proj_new(); black(1); sk_pre_turn(1, 1); sk_srow(1, 0, k); kn_set(k[0], 1, 51); memcpy(a, par_bk, sizeof a);
+            turn(EN_PRESET, 1); i = memcmp(a, par_bk, sizeof a); turn(EN_PRESET, -1); check(i && !memcmp(a, par_bk, sizeof a), "12: an edited sound, one detent on and back: as it was, every value");
+            turn(EN_PRESET, -1); i = memcmp(a, par_bk, sizeof a) && sk_pre[1] == 1 && !sk_ed[1]; turn(EN_PRESET, 1); check(i && !memcmp(a, par_bk, sizeof a), "12: one back: the factory's own; on again: the edited one");
+            turn(EN_PRESET, 30); turn(EN_PRESET, -30); check(!memcmp(a, par_bk, sizeof a), "12: thirty away and back: there");
+            press(B_FX); turn(EN_PRESET, 3); check(!memcmp(a, par_bk, sizeof a), "12: on the effects' page PRESETS changes no sound"); press(B_HOME);
+        }
         black(0); press(B_HOME); { char nm[16]; turn(EN_PRESET, 1); sk_pre_name(0, sk_pre[0], nm); check(sk_pre[0] == 0 || sk_pre[0] == 1, "12: the encoder, one sound a detent"); }
     }
     /* ---- 14: projects ---- */
@@ -168,15 +175,69 @@ int main(void)
     press(B_SAVE); check((uint32_t)pj.phys[0] != i && !memcmp(nor + phys_base(i) + 256, nor + phys_base((uint32_t)pj.phys[0]) + 256, n), "14: saved again: the same bytes in the flash");
     printf("    a project: %u bytes of %u\n", n, PROJ_SLOT - 256);
     check(pj.bpm[0] == 177 && pj.npat[0] == 16, "14: the list: 177 BPM, 16 patterns");
-    {   /* heard the same: the loaded project against the one that was saved, both from a power on */
+    {   /* heard the same: each track's loudness before the save and after the load, and not that of the new project between */
+        static int32_t blk[BLOCK * 2]; double e[3][8]; uint32_t m, j, q; int bad = 0, diff = 0;
+        proj_new(); par_set(PAR_REV_LEVEL, 0); par_set(PAR_DLY_LEVEL, 0);
+        for (t = 0; t < 8; t++) if (!sk_a3(t)) { sk_preset(t, 23); sk_wr(t, sk_xpar(t, X_VOL), 60 + 8 * t); } else { a3_kn[sk_trk_v[t]][A3K_CUT] = 100; sk_wr(t, sk_xpar(t, X_VOL), 60); }
+        sk_wr(0, PAR_COARSE1, 20);
+        for (m = 0; m < 3; m++) {
+            if (m == 1) { proj_save(3); proj_new(); par_set(PAR_REV_LEVEL, 0); par_set(PAR_DLY_LEVEL, 0); }
+            if (m == 2) check(!proj_load(3), "14: (loaded)");
+            for (t = 0; t < 8; t++) { e[m][t] = 1; for (q = 0; q < 900; q++) engine_block(blk); sk_hear(t, 57, 100); for (q = 0; q < 300; q++) { engine_block(blk); for (j = 0; j < 128; j++) e[m][t] += (double)blk[j] * blk[j]; } }
+        }
+        for (t = 0; t < 8; t++) { bad += e[2][t] > e[0][t] * 1.3 || e[2][t] * 1.3 < e[0][t]; diff += e[1][t] > e[0][t] * 1.3 || e[1][t] * 1.3 < e[0][t]; }
+        printf("    eight tracks heard: %d not as saved, %d differ from a new project's\n", bad, diff);
+        check(!bad && diff >= 6, "14: a loaded project is heard as it was saved");
         check(!nor_bad, "14: nothing written outside the projects' place");
     }
+    ui.slot = pj.cur;
     press(B_PLAY); press(B_SAVE); check(ui.save_pend && sk.running, "14: SAVE while playing waits"); press(B_PLAY); run_ms(40); check(!ui.save_pend, "14: .. and is done at STOP");
     turn(EN_SELECT, 2); down(B_OCTDN); press(B_OCTUP); press(B_OCTUP); up(B_OCTDN); check(sg.bpm == 130 && sk_n303() == 2, "8: PROJECTS: OCT- held, OCT+ twice: a new project");
     turn(EN_SELECT, -4); press(B_SAVE); press(B_HOME); 
     /* ---- autosave, power off ---- */
-    { uint32_t w = web_flash_writes; run_ms(20000); check(!proj_exists(PROJ_AUTO) || web_flash_writes >= w, "14: (the session)"); sg.bpm = 99; run_ms(30000); check(proj_exists(PROJ_AUTO) && pj.bpm[4] == 99, "14: left alone: the session saved by itself");
+    { uint32_t w; run_ms(20000); sg.bpm = 99; run_ms(30000); check(proj_exists(PROJ_AUTO) && pj.bpm[4] == 99, "14: left alone: the session saved by itself");
       w = web_flash_writes; run_ms(30000); check(w == web_flash_writes, "14: .. once"); sg.bpm = 30; boot(); check(sg.bpm == 99, "14: power on: the session is back"); }
+    {   /* which project is open, over a power off; NEW and LOAD with a SAVE waiting; no place left */
+        proj_hdr_t h; uint32_t a;
+        web_nor_erase(); boot(); press(B_SAVE); check(proj_exists(0) && pj.cur == 0, "14: the first SAVE: project 1");
+        sg.bpm = 100; proj_save(0); sg.bpm = 103; proj_save(2); run_ms(25000); boot(); check(pj.cur == 2, "14: power on: project 3 is still the open one");
+        sg.bpm = 160; press(B_SAVE); check(pj.bpm[0] == 100 && pj.bpm[2] == 160, "14: SAVE goes to project 3, project 1 untouched");
+        white(0); down(B_OCTDN); press(B_SAVE); up(B_OCTDN); press(B_PLAY); press(B_SAVE); check(ui.save_pend, "14: (a SAVE waits)"); down(B_OCTDN); press(B_OCTUP); press(B_OCTUP); up(B_OCTDN);
+        check(pj.npat[2] == 1 && !hits(0) && pj.cur == 255, "14: NEW with a SAVE waiting: saved first, then new"); press(B_HOME); press(B_SAVE); check(proj_exists(1) && pj.npat[2] == 1 && pj.cur == 1, "14: the next SAVE takes an empty place");
+        press(B_HOME); white(2); proj_save(3); down(B_OCTDN); press(B_SAVE); up(B_OCTDN); down(B_OCTDN); press(B_OCTUP); press(B_OCTUP); up(B_OCTDN); press(B_HOME); white(7); a = web_flash_writes; press(B_SAVE);
+        check(ui.page == PG_PROJ && a == web_flash_writes, "14: four projects full, a new one: SAVE asks where");
+        press(B_OCTUP); check(ui.load_ask && hits(0) == 1 && ON(0, 7), "14: LOAD over work not saved: asked"); press(B_OCTUP); check(!ui.load_ask && pj.cur == 0 && sg.bpm == 100, "14: OCT+ again: loaded"); press(B_OCTUP); check(!ui.load_ask, "14: nothing to lose: not asked");
+        st_read(phys_base((uint32_t)pj.phys[0]), &h, sizeof h); h.version = 9; h.hcrc = st_crc32(&h, sizeof h - 4); memcpy(nor + phys_base((uint32_t)pj.phys[0]), &h, sizeof h); boot(); check(ui.dx_ask && data_locked, "16: a project of a newer SkiZzo: asked too, not erased"); press(B_OCTDN);
+        {   uint32_t k; static const uint32_t M[3] = {0x4A52504Bu, 0x33414D46u, 0x44525957u}; for (k = a = 0; k < 18; k++) { web_nor_erase(); memcpy(nor + phys_base(k % 6), &M[k / 6], 4); boot(); a += ui.dx_ask == 1 && data_locked; } check(a == 18, "16: Elixir's, FMOnAcid's, Wyrd's, in any place: asked"); }
+        web_nor_erase(); boot();
+    }
+    {   /* the second review's */
+        proj_hdr_t h; uint32_t a, k;
+        web_nor_erase(); boot(); sg.bpm = 100; press(B_SAVE); run_ms(25000); sg.bpm = 150; press(B_SAVE); run_ms(40000); boot(); check(sg.bpm == 150 && pj.cur == 0, "14: a SAVE right after a change: the session follows");
+        sg.bpm = 160; press(B_SAVE); run_ms(3000); boot(); check(sg.bpm == 160 && pj.cur == 0, "14: the power gone 3 s after SAVE: what was saved is back");
+        proj_save(2); sg.bpm = 161; run_ms(25000); boot(); check(sg.bpm == 161 && pj.cur == 2, "14: work after a SAVE: the session's");
+        check(session_sig() != pj.cur_sig, "14: .. and known as not saved"); a = pj.cur_sig; proj_save(2); boot(); check(session_sig() == pj.cur_sig && a != pj.cur_sig, "14: saved: known too"); sg.bpm = 162; run_ms(25000); sg.bpm = 161; run_ms(25000); i = pj.newest; boot(); check(i == PROJ_AUTO && session_sig() == pj.cur_sig, "14: .. from the session too");
+        down(B_OCTDN); black(1); up(B_OCTDN); check(session_sig() == pj.cur_sig, "14: a mute isn't work to lose"); run_ms(30000); boot(); check(sg.mute == 2, "14: but it is kept"); sg.mute = 0;
+        proj_save(1); proj_save(3); proj_save(0); down(B_OCTDN); press(B_SAVE); press(B_OCTUP); press(B_OCTUP); up(B_OCTDN); press(B_HOME); sg.bpm = 200; press(B_SAVE); press(B_SAVE);
+        check(ui.over_ask && pj.bpm[0] == 161, "14: FULL, SAVE twice: asked before writing over project 1"); turn(EN_SELECT, 1); check(!ui.over_ask, "14: another slot: not asked any more"); press(B_SAVE); press(B_SAVE); check(pj.bpm[1] == 200 && pj.bpm[0] == 161, "14: SAVE again: written there");
+        turn(EN_SELECT, 3); press(B_PLAY); press(B_SAVE); i = ui.save_pend; turn(EN_SELECT, -4); a = (uint32_t)pj.seq[4]; press(B_OCTUP); check(i == 5 && pj.seq[4] == a + 1 && pj.bpm[4] == 200 && pj.cur == 0 && !sk.running, "14: LOAD with a SAVE of the session waiting: saved, then loaded");
+        press(B_HOME); black(1); sk_ed[1] = 1; sk_pre_turn(1, 1); check(sk_my[1].on, "12: (a sound kept)"); proj_load(0); for (i = k = 0; i < 8; i++) k += sk_my[i].on; check(!k, "12: a load forgets the kept sounds: they were another project's");
+        for (i = 0; i < 8; i++) a3v_set(sk_trk_v[i], 1); proj_save(0); for (i = 0; i < 8; i++) a3v_set(i, 0); proj_load(0); check(sk_n303() == SK_303_MAX && sk_a3(0) && sk_a3(1) && !sk_a3(2), "17: a project with eight 303s: the first two stay");
+        proj_new(); proj_save(0); st_read(phys_base((uint32_t)pj.phys[0]), &h, sizeof h); h.len += 4; h.hcrc = st_crc32(&h, sizeof h - 4); memcpy(nor + phys_base((uint32_t)pj.phys[0]), &h, sizeof h); boot(); check(ui.dx_ask && data_locked, "16: a SkiZzo project of another size: asked"); press(B_OCTDN); web_nor_erase(); boot();
+        proj_new(); kn_set(KX(X_LEN), 0, 8); V(0, 2) = 128 | 40; sk_tool(0, TL_CLEAR); check((V(0, 2) & 127) == SK_VDEF, "8: CLEAR: the steps as new"); kn_set(KX(X_LEN), 0, 16); for (i = 0; i < 16; i++) sk_tap(0, i); for (i = k = 0; i < 16; i++) k += V(0, i) != (128 | SK_VDEF); check(!k, "8: CLEAR on a short track, then longer: no silent steps");
+        kn_set(KX(X_LEN), 0, 64); for (i = 16; i < 64; i++) V(0, i) = 128 | 33; kn_set(KX(X_LEN), 0, 16); sk_tool(0, TL_CLEAR); V(0, 3) = 228; kn_set(KX(X_LEN), 0, 64); check(hits(0) == 4 && ON(0, 51), "8: CLEAR reaches past the end: longer again, the new bar repeated");
+    }
+    {   /* LENGTH, a detent at a time */
+        static sk_pat_t z; uint32_t bad = 0, k;
+        proj_new(); for (s = 0; s < 16; s += 4) V(0, s) = 228; z = *P;
+        for (k = 1; k < 16; k++) { for (i = 0; i < k; i++) kn_turn(KX(X_LEN), 0, -1, 1); for (i = 0; i < k; i++) kn_turn(KX(X_LEN), 0, 1, 1); bad += memcmp(&z, P, sizeof z) != 0; }
+        check(!bad, "8: LENGTH shorter and back: the line as it was"); for (i = 0; i < 48; i++) kn_turn(KX(X_LEN), 0, 1, 1); for (s = 0; s < 64; s++) bad += ON(0, s) != !(s & 3); check(!bad, "8: to 64, a detent at a time: the bar repeated");
+        sk_unn = 0; kn_set(KX(X_LEN), 0, 20); sk_undo(0); check(P->len[0] == 64, "10: a length undone");
+        kn_set(KX(X_LEN), 0, 64); ui.held = -1; kdown(WHITE_KEY[1]); sk.pat = 5; run_ms(20); kup(WHITE_KEY[1]); check(sk.pat == 5 && !hits(0) && sk_pat[0].v[0][1] >> 7, "9: a tap held over a change of pattern: in the pattern it was on");
+        sk_pat_go(0); ui.held = ui.late = -1; i = V(0, 1); kdown(WHITE_KEY[1]); run_ms(700); sk.pat = 5; run_ms(20); kup(WHITE_KEY[1]); check(sk_pat[0].v[0][1] == i && !hits(0), "9: a long hold over it: nothing");
+        sk_pat_go(0); down(B_SEQ); press(B_EDIT); black(0); up(B_SEQ); check(hits(0) > 0, "8: SEQ + black 1 away from HOME: a new rhythm"); press(B_HOME);
+        black(4); press(B_ARP); press(B_LFO); check(!a3_kn[1][A3K_WAVE], "8: LFO on INFO: nothing"); press(B_HOME);
+    }
     /* ---- 15: the power goes in the middle of a save ---- */
     {
         uint32_t bad = 0, k, ops; static uint8_t keep[sizeof nor];
@@ -200,7 +261,7 @@ int main(void)
     }
     /* ---- 17: a corrupt one ---- */
     { uint32_t a = phys_base((uint32_t)pj.phys[0]) + 256 + 5000; sg.bpm = 144; n = pack(state1); nor[a] ^= 4; check(proj_load(0) != 0, "17: a flipped bit: refused"); pack(state2); check(!memcmp(state1, state2, n), "17: the instrument as it was"); }
-    { uint32_t k, bad = 0; for (k = 0; k < 60; k++) { uint32_t j; uint8_t *d = nor + phys_base(0); proj_hdr_t h; web_nor_erase(); for (j = 0; j < SK_SAVE_LEN; j++) d[256 + j] = (uint8_t)rand(); memset(&h, 0, sizeof h); h.magic = PROJ_MAGIC; h.version = 1; h.len = SK_SAVE_LEN; h.crc = st_crc32(d + 256, SK_SAVE_LEN); h.hcrc = st_crc32(&h, 44); memcpy(d, &h, sizeof h); proj_scan(); bad += proj_load(0) != 0; sk_play(); run_ms(300); sk_stop(); }
+    { uint32_t k, bad = 0; for (k = 0; k < 60; k++) { uint32_t j; uint8_t *d = nor + phys_base(0); proj_hdr_t h; web_nor_erase(); for (j = 0; j < SK_SAVE_LEN; j++) d[256 + j] = (uint8_t)rand(); memset(&h, 0, sizeof h); h.magic = PROJ_MAGIC; h.version = 1; h.len = SK_SAVE_LEN; h.crc = st_crc32(d + 256, SK_SAVE_LEN); h.hcrc = st_crc32(&h, 44); memcpy(d, &h, sizeof h); proj_scan(); bad += proj_load(0) != 0; bad += sk_n303() > SK_303_MAX; sk_play(); run_ms(300); sk_stop(); }
       check(!bad, "17: a project of random bytes (its CRC right): put in range and played"); }
     printf("t_ui: %d ok, %d failed\n", oks, fails);
     return fails != 0;

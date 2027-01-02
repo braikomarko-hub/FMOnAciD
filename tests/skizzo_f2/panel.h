@@ -188,7 +188,21 @@ static int st_prog_dev(uint32_t off, const void *src, uint32_t n)   /* NOR: a wr
     web_flash_writes++;
     return 0;
 }
-static void flash_hush(void) { out_hush = 1; }  /* (the page's flash is instant: the output keeps its ramp) */
+static uint32_t web_booted;
+extern int printf(const char *, ...);
+extern void exit(int);
+void fm1_alnk0_irq(void);
+static void flash_hush(void)                    /* storage_hw.c's waits for the audio interrupt: without it, the FM-1 hangs */
+{
+    uint32_t n = 0;
+    out_hush = 1;
+    if (!web_booted) {
+        printf("FAIL: flash_hush before the audio runs: the FM-1 would hang at power-on\n");
+        exit(1);
+    }
+    while (out_gain && n++ < 12u)
+        fm1_alnk0_irq();
+}
 static void flash_unhush(void) { out_hush = 0; }
 static uint32_t irq_save(void) { return 0; }
 static void irq_restore(uint32_t f) { (void)f; }
@@ -210,7 +224,7 @@ static int32_t fm1_adc_read(uint32_t ch) { return ch == FM1_ADC_MASTER ? (int32_
 #include "../../firmware/src/sk_draw.c"
 
 /* --------------------------------------------------------- the device --- */
-static uint32_t web_booted, web_boot_ms, web_last_frame;
+static uint32_t web_boot_ms, web_last_frame;
 
 static void web_power_on(void)                  /* main.c fm1_main's boot */
 {

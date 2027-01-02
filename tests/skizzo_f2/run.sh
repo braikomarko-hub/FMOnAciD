@@ -30,6 +30,7 @@ for s in $(seq 1 ${LINES_303:-200}); do
 done
 echo "3: $n of ${LINES_303:-200} lines: FMOnAcid's events, on time"
 [ $n = ${LINES_303:-200} ]
+[ -n "$MODEL" ] || echo "NOT RUN: 3 against the model (MODEL, O3K_LIB not set)"
 if [ -n "$MODEL" ]; then
     for s in $(seq 1 30); do
         $O/t303 $s $O/a.ev $O/a.y > /dev/null
@@ -38,3 +39,4 @@ if [ -n "$MODEL" ]; then
     awk '{t += $3; d += $5} END {print "3: against the model:", NR, "lines,", t, "samples,", d, "different"; exit !(NR == 30 && d == 0)}' $O/model.txt
 fi
 for s in $(seq 1 ${SEEDS:-10}); do echo $s; done | xargs -P2 -I{} $O/t_fuzz {} 30000
+python3 tests/skizzo_f2/mutate.py

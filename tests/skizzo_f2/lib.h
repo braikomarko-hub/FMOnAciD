@@ -39,6 +39,8 @@ static void check(int ok, const char *what)
 static void boot(void)                           /* the power on: everything in the RAM that matters is set by it */
 {
     web_booted = 0;
+    sk_up = 0;
+    memset(&pj, 0, sizeof pj);
     memset(&ui, 0, sizeof ui);
     memset(&sk, 0, sizeof sk);
     memset(rsig, 0, sizeof rsig);

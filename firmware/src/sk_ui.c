@@ -13,6 +13,10 @@ static const uint8_t BLACK_KEY[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
 enum { PG_HOME, PG_SOUND, PG_MIX, PG_FX, PG_PAT, PG_PROJ, PG_INFO };
 static struct {
     uint8_t page, row, fxrow, bar, slot, force;
+    uint8_t over_ask;                                /* SAVE on another project's place + 1: asked */
+    int8_t late;                                     /* a step held when its pattern gave way to another, -1 none */
+    uint8_t late_pat;
+    uint8_t load_ask;                                /* LOAD over work not saved: asked */
     uint8_t shift, shift_used, clear_ask, new_ask;   /* OCT- held; something done with it; CLEAR, a new project: asked */
     uint8_t copy, copy_src;                          /* OCT+ held; the track to copy + 1 */
     uint8_t seq, seq_used;
@@ -38,7 +42,7 @@ static void ui_msg(const char *s, uint32_t ms)
 }
 static void ui_message(const char *s) { ui_msg(s, 1400); }
 static uint32_t ui_slot_get(void) { return ui.slot; }
-static void ui_slot_set(uint32_t v) { ui.slot = (uint8_t)v; }
+static void ui_slot_set(uint32_t v) { ui.slot = (uint8_t)v; ui.new_ask = ui.load_ask = ui.over_ask = 0; }
 static int ui_wr(void) { return ui.wr && ui.page == PG_HOME && sk_a3(sk_sel); }
 static int ui_steps(void) { return ui.page != PG_PAT && ui.page != PG_PROJ && ui.page != PG_INFO && !ui_wr(); }   /* the white keys are steps */
 static int ui_volstep(void) { return ui.held >= 0 && ui.page == PG_HOME && !sk_a3(sk_sel) && !ui.shift; }
@@ -86,7 +90,7 @@ static void ui_knobs(uint16_t out[4])                /* the four knobs now */
 static void ui_page(uint32_t p)
 {
     ui.page = (uint8_t)p;
-    ui.clear_ask = ui.new_ask = 0;
+    ui.clear_ask = ui.new_ask = ui.load_ask = ui.over_ask = 0;
     ui.held = -1;
     if (p != PG_HOME)
         ui.wr = 0;
@@ -96,7 +100,7 @@ static void ui_track(uint32_t t)
     if (t >= NTRACK || t == sk_sel)
         return;
     sk_sel = (uint8_t)t;
-    ui.held = -1;
+    ui.held = ui.late = -1;
     ui.clear_ask = 0;
     ui.pre_show = 0;
     if (ui.row >= sk_srows(t))
@@ -116,9 +120,12 @@ static void ui_cursor(int32_t n)                     /* WRITE's step, round the 
     ui.st = (uint8_t)((((int32_t)ui.st + n) % L + L) % L);
     ui.bar = (uint8_t)(ui.st / 16u);
 }
+static void held_let(void);
 static void ui_pattern(uint32_t w)
 {
     char b[24];
+    if (!sk.running)
+        held_let();                                  /* (a step still held belongs to the pattern it was on) */
     sk_pat_go(w);
     if (sk.running && sk.next == w) {
         put_str(b, "NEXT: PATTERN ", sizeof b);
@@ -136,29 +143,52 @@ static void ui_rc(int rc, const char *ok)
         return;
     }
     if (rc == ST_LOCKED) {
-        ui_msg("LOCKED: OTHER PROJECTS HERE", 2500);
+        ui_msg("LOCKED: OTHER PROJECTS", 2500);
         return;
     }
     put_str(b, "FAILED: ", sizeof b);
     put_int(b + 8, rc);
     ui_msg(b, 3000);
 }
-static void ui_save(uint32_t l)
+static uint32_t ui_free(void)                        /* where SAVE goes: the open project, else an empty place, 255 none */
+{
+    uint32_t l;
+    if (pj.cur < PROJ_USER)
+        return pj.cur;
+    for (l = 0; l < PROJ_USER; l++)
+        if (!proj_exists(l))
+            return l;
+    return 255;
+}
+static int ui_save(uint32_t l)                       /* 0: saved */
 {
     int rc;
     char b[24];
+    if (l >= PROJ_NLOG) {
+        ui.slot = 0;
+        ui_page(PG_PROJ);
+        ui_msg("FULL: PICK ONE, THEN SAVE", 2500);
+        return -1;
+    }
     if (sk.running) {                                /* (the flash holds the audio: not while it plays) */
         ui.save_pend = (uint8_t)(l + 1u);
         ui_msg("SAVES WHEN YOU STOP", 2000);
-        return;
+        return -1;
     }
     ui.save_pend = 0;
     rc = proj_save(l);
-    if (!rc && l < PROJ_USER)
-        pj.cur = (uint8_t)l;
     put_str(b, "SAVED: PROJECT ", sizeof b);
     put_int(b + str_len(b), (int32_t)l + 1);
     ui_rc(rc, l < PROJ_USER ? b : "SAVED: SESSION");
+    return rc;
+}
+static int ui_pend(void)                             /* a SAVE that waits for STOP, before the project goes: 1 it failed */
+{
+    uint32_t l = ui.save_pend;
+    if (!l)
+        return 0;
+    sk_stop();
+    return ui_save(l - 1u) != 0;
 }
 static void ui_load(uint32_t l)
 {
@@ -167,27 +197,34 @@ static void ui_load(uint32_t l)
         ui_message("EMPTY");
         return;
     }
+    if (ui_pend())
+        return;
+    if (!ui.load_ask && session_sig() != pj.cur_sig) {   /* (work that is in no project: asked) */
+        ui.load_ask = 1;
+        return;
+    }
+    ui.load_ask = 0;
     rc = proj_load(l);
-    if (!rc && l < PROJ_USER)
-        pj.cur = (uint8_t)l;
-    ui.save_pend = 0;
     ui.bar = ui.row = ui.wr = 0;
-    ui.held = -1;
+    ui.held = ui.late = -1;
     ui.force = 1;
     ui_rc(rc, "LOADED");
 }
 
 static void ui_boot(void)                            /* (power-on, after the session) */
 {
-    ui.held = -1;
+    ui.held = ui.late = -1;
     ui.force = 1;
-    ui.slot = pj.cur;
+    ui.slot = pj.cur < PROJ_USER ? pj.cur : 0u;
+    sk_up = 1;
+    sk_vis = sk.pat;
     ui.dx_ask = fx_found != 0;
 }
 
 /* ------------------------------------------------------------- buttons --- */
 static void button_down(uint32_t b)
 {
+    uint32_t over = ui.over_ask;
     uint32_t t = sk_sel, a3 = sk_a3(t);
     if (ui.dx_ask) {                                 /* another firmware's projects: OCT- keeps them, OCT+ twice erases them */
         if (b == B_OCTDN) {
@@ -204,8 +241,9 @@ static void button_down(uint32_t b)
         }
         return;
     }
+    ui.over_ask = 0;
     if (b != B_OCTUP)
-        ui.clear_ask = ui.new_ask = 0;               /* (only OCT+ again says yes) */
+        ui.clear_ask = ui.new_ask = ui.load_ask = ui.over_ask = 0; /* (only OCT+ again says yes) */
     switch (b) {
     case B_OCTDN:
         if (ui.held >= 0 && a3 && ui_steps()) {
@@ -227,6 +265,8 @@ static void button_down(uint32_t b)
                     return;
                 }
                 ui.new_ask = 0;
+                if (ui_pend())
+                    return;
                 proj_new();
                 ui.bar = ui.row = ui.wr = 0;
                 ui.force = 1;
@@ -276,10 +316,12 @@ static void button_down(uint32_t b)
     case B_SAVE:
         if (ui.shift) {
             ui.shift_used = 1;
-            ui.slot = pj.cur;
+            ui.slot = pj.cur < PROJ_USER ? pj.cur : 0u;
             ui_page(PG_PROJ);
+        } else if (ui.page == PG_PROJ && ui.slot < PROJ_USER && ui.slot != pj.cur && proj_exists(ui.slot) && !over) {
+            ui.over_ask = 1;                         /* (another project is there: SAVE again says yes) */
         } else {
-            ui_save(ui.page == PG_PROJ ? ui.slot : pj.cur);
+            (void)ui_save(ui.page == PG_PROJ ? ui.slot : ui_free());
         }
         return;
     case B_SEQ:
@@ -315,7 +357,7 @@ static void button_down(uint32_t b)
         if (ui_wr()) {
             sk_rest(t, ui.st);
             ui_cursor(1);
-        } else if (a3) {
+        } else if (a3 && ui_steps()) {
             a3_kn[sk_trk_v[t]][A3K_WAVE] ^= 1u;
             ui_message(a3_kn[sk_trk_v[t]][A3K_WAVE] ? "SQUARE" : "SAW");
         }
@@ -406,6 +448,7 @@ static void white_down(uint32_t w)
         return;
     }
     held_let();                                      /* (a second key while one is held: the first was a tap) */
+    ui.late = -1;
     ui.held = (int8_t)s;
     ui.held_key = (uint8_t)w;
     ui.held_used = 0;
@@ -416,7 +459,7 @@ static void black_down(uint32_t k)
     static const uint8_t T[3] = {TL_NEW, TL_VARY, TL_UNDO};
     if (ui.seq) {
         ui.seq_used = 1;
-        if (k < 6u && ui.page == PG_HOME)
+        if (k < 6u && ui.page != PG_PROJ && ui.page != PG_INFO)
             sk_tool(sk_sel, k);
         return;
     }
@@ -462,6 +505,14 @@ static void ui_input(void)
     uint32_t rel, pressed = fm1_input_edges(&rel), b, k, keys = fm1_in.notes;
     uint32_t down = keys & ~ui.keys, up = ui.keys & ~keys;
     int32_t n;
+    if (sk_vis != sk.pat) {                          /* another pattern plays: a step still held was the old one's */
+        if (ui.held >= 0 && !ui.held_used) {         /* (a tap, if let go soon: there, not here) */
+            ui.late = ui.held;
+            ui.late_pat = sk_vis;
+        }
+        ui.held = -1;
+        sk_vis = sk.pat;
+    }
     for (b = 0; b < NB; b++) {
         if (pressed & (1u << panel.btn[b]))
             button_down(b);
@@ -475,6 +526,14 @@ static void ui_input(void)
             white_down(k);
         if ((up & (1u << WHITE_KEY[k])) && ui.held >= 0 && ui.held_key == k)
             held_let();
+        if ((up & (1u << WHITE_KEY[k])) && ui.late >= 0 && ui.held_key == k) {
+            if (fm1_ms - ui.held_ms < 600u) {
+                sk_vis = ui.late_pat;
+                sk_tap(sk_sel, (uint32_t)ui.late);
+                sk_vis = sk.pat;
+            }
+            ui.late = -1;
+        }
     }
     for (k = 0; k < 11u && !ui.dx_ask; k++)
         if (down & (1u << BLACK_KEY[k]))
@@ -504,14 +563,14 @@ static void ui_input(void)
             ui.fxrow = (uint8_t)clamp32((int32_t)ui.fxrow + d, 0, 3);
         } else if (ui.page == PG_PROJ) {
             ui.slot = (uint8_t)clamp32((int32_t)ui.slot + d, 0, (int32_t)PROJ_NLOG - 1);
-            ui.new_ask = 0;
+            ui.new_ask = ui.load_ask = ui.over_ask = 0;
         }
     }
     n = panel_enc(EN_PRESET);
     if (n && !ui.dx_ask) {
         if (ui.page == PG_PROJ) {
             ui.slot = (uint8_t)clamp32((int32_t)ui.slot + (n > 0 ? 1 : -1), 0, (int32_t)PROJ_NLOG - 1);
-            ui.new_ask = 0;
+            ui.new_ask = ui.load_ask = ui.over_ask = 0;
         } else if (ui_wr()) {
             ui_cursor(n);
         } else if (sk_a3(sk_sel)) {
@@ -521,8 +580,10 @@ static void ui_input(void)
             } else if (ui_steps()) {
                 ui_message("HOLD A STEP: ITS NOTE");
             }
-        } else if (ui.page != PG_INFO) {
-            sk_preset(sk_sel, sk_pre_step(sk_sel, sk_pre[sk_sel] < sk_pre_n(sk_sel) ? sk_pre[sk_sel] : 0u, n));
+        } else if (ui.page == PG_HOME || ui.page == PG_SOUND || ui.page == PG_MIX) {
+            int32_t i;
+            for (i = n < -8 ? -8 : n > 8 ? 8 : n; i; i += i > 0 ? -1 : 1)
+                sk_pre_turn(sk_sel, i > 0 ? 1 : -1);
             sk_hear(sk_sel, SK_NOTE, SK_VDEF);
             ui.pre_show = 1;
             ui.pre_ms = fm1_ms;
@@ -617,7 +678,7 @@ static void ui_leds(void)
     for (k = 0; k < 11u; k++) {
         uint32_t id = 14u + BLACK_KEY[k];
         if (ui.seq) {
-            led_put(nl, id, k < 6u && ui.page == PG_HOME);
+            led_put(nl, id, k < 6u && ui.page != PG_PROJ && ui.page != PG_INFO);
         } else if (ui_wr()) {
             led_put(nl, id, (p->v[t][ui.st] & SK_ON) && (p->n[t][ui.st] & 0x7F) == 53 + BLACK_KEY[k] + 12 * ui.oct);
             led_put(nd, id, 1);
@@ -646,8 +707,8 @@ static void ui_leds(void)
     led_put(nl, panel.btn[B_LFO], sk_a3(t) && a3_kn[sk_trk_v[t]][A3K_WAVE]);
     led_put(nl, panel.btn[B_OCTDN], ui.shift);
     led_put(nl, panel.btn[B_OCTUP], ui.copy);
-    led_put(nb, panel.btn[B_OCTUP], ui.clear_ask || ui.new_ask || ui.dx_ask || (ui.page == PG_PROJ && proj_exists(ui.slot)));
-    led_put(nb, panel.btn[B_SAVE], ui.save_pend);
+    led_put(nb, panel.btn[B_OCTUP], ui.clear_ask || ui.new_ask || ui.load_ask || ui.dx_ask || (ui.page == PG_PROJ && proj_exists(ui.slot)));
+    led_put(nb, panel.btn[B_SAVE], ui.save_pend || ui.over_ask);
     for (c = 0; c < FM1_NCOL; c++) {
         nl[c] &= (uint8_t)~nb[c];
         nm[c] &= (uint8_t)~(nl[c] | nb[c]);

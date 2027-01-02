@@ -33,3 +33,13 @@ Together
 19. tests/skizzo_f0b/run.sh still green (the engine underneath).
 
 On the FM-1 build (F3): every check of tools/build.py, .ram_buf and the stacks within their limits.
+
+## Added after the independent review (2 Jan 2027), not part of the plan above
+
+The review found faults the tests let through: a power-on that would hang once a session was saved, SAVE and NEW PROJECT
+writing over another project, LENGTH changing the line. The tests now hold each of them, and mutate.py puts
+twenty-three faults in the code to see the tests go red. Added: the open project over a power off, a SAVE that waits before NEW or
+LOAD, LOAD asked over unsaved work, LENGTH a detent at a time, an edited sound under PRESETS, the 303's own gate at STOP,
+at a start and when a MIDI clock is lost, the swing after an odd pattern, PUMP, the MIDI tempo, a loaded project heard.
+Point 3: FMOnAcid's 303 gate is 13 ticks in fact (a tick is taken off in the hit's own tick), SkiZzo's the 14 that were
+meant: about 5 ms longer at 130 BPM. The comparison with FMOnAcid is of the events and their order, not of the gate's length.

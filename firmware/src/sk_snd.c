@@ -19,6 +19,7 @@ static const char *const SCALE_NAME[NSCALE] = {"CHROM", "MAJOR", "MINOR", "DORIA
     "LOCRIAN", "MEL MIN", "HUN MIN", "DBL HRM", "DIM H-W", "DIM W-H", "LYD DOM", "ALTERED", "IN SEN", "IWATO", "KUMOI",
     "EGYPT"};
 static const char *const NOTE12[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static uint8_t sk_ed[NTRACK];                        /* .. its knobs turned since */
 static uint8_t sk_pre[NTRACK];                       /* each track's factory sound, 255 none picked */
 
 /* ------------------------------------------------- a track's voice --- */
@@ -176,17 +177,18 @@ static void sk_comp_set(uint32_t v)                  /* one knob: 4:1, the thres
     par_set(PAR_MC_THR, 127u - v * 54u / 127u);
     par_set(PAR_MC_GAIN, v * 40u / 127u);
 }
-static void sk_len_set(uint32_t t, uint32_t v)       /* longer: the new steps repeat the first bar (the old line if shorter) */
+static void sk_keep_hand(uint32_t t);                /* (sk_edit.c) */
+static void sk_len_set(uint32_t t, uint32_t v)       /* longer: a step never written (velocity 0) repeats the bar before, one
+                                                      * that was there comes back; a detent or many at once, the same */
 {
     sk_pat_t *p = &sk_pat[sk_shown()];
-    uint32_t L = sk_len(p, t), m = L < 16u ? L : 16u, s, any = 0;
-    for (s = L; s < v; s++)                          /* (steps past the end that have something are kept: shortened by mistake) */
-        any |= p->v[t][s] & SK_ON;
+    uint32_t s;
+    sk_keep_hand(t);
     lk_in();
-    if (!any)
-        for (s = L; s < v; s++) {
-            p->v[t][s] = p->v[t][s % m];
-            p->n[t][s] = p->n[t][s % m];
+    for (s = 16; s < v; s++)
+        if (!p->v[t][s]) {
+            p->v[t][s] = p->v[t][s - 16u];
+            p->n[t][s] = p->n[t][s - 16u];
         }
     p->len[t] = (uint8_t)v;
     lk_out();
@@ -197,7 +199,7 @@ static void kn_set(uint32_t c, uint32_t t, uint32_t v)
     sk_pat_t *p = &sk_pat[sk_shown()];
     v = (uint32_t)clamp32((int32_t)v, (int32_t)kn_min(c), (int32_t)kn_max(c));
     switch (KN_KIND(c)) {
-    case KN_PAR: sk_wr(t, n, v); return;
+    case KN_PAR: sk_wr(t, n, v); sk_ed[t] = 1; return;
     case KN_A3: a3_kn[sk_trk_v[t]][n] = (uint8_t)v; return;
     case KN_RK: rk[n] = (uint8_t)v; return;
     case KN_GLO: par_set(n, n == PAR_FX_TYPE ? SK_FXT[v] : n == PAR_FX_DELAY_TYPE ? SK_DLT[v] : v); return;
@@ -336,6 +338,8 @@ static void kn_turn(uint32_t c, uint32_t t, int32_t d, uint32_t fast)   /* d det
     }
     w = (int32_t)v + d * (mx - mn > 40u && c != X(X_LEN) ? (int32_t)fast : 1);
     w = clamp32(w, (int32_t)mn, (int32_t)mx);
+    if (c == KN_X + X_TEMPO && sk.running && (w <= (int32_t)SK_BPM_EXT) != sk.ext)
+        w = sk.ext ? (int32_t)v : (int32_t)SK_BPM_EXT + 1;   /* (to or from the MIDI clock: stopped only) */
     if ((uint32_t)w != v)
         kn_set(c, t, (uint32_t)w);
 }
@@ -424,6 +428,47 @@ static void sk_preset(uint32_t t, uint32_t idx)
     else
         snd_post_all();
     sk_pre[t] = (uint8_t)idx;
+    sk_ed[t] = 0;
+}
+/* a sound with its knobs turned isn't lost under PRESETS: it is kept beside the factory one it came from, one detent
+ * past it, until another edited sound of the track takes its place */
+static struct { uint8_t on, at, v[96]; } sk_my[NTRACK];
+static void sk_mine(uint32_t t, int put)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < KIT_LEN && n < 96u; i++) {
+        uint32_t p = kit_par(i);
+        if (par_voice(p) != sk_slot(t) || sk_mixpar(p))
+            continue;
+        if (put)
+            *sk_kpar(sk_bnk(t), p, 1) = sk_my[t].v[n];
+        else
+            sk_my[t].v[n] = *sk_kpar(sk_bnk(t), p, 1);
+        n++;
+    }
+    if (put) {
+        if (sk_bnk(t))
+            sk_all_b = 1;
+        else
+            snd_post_all();
+        sk_pre[t] = sk_my[t].at;
+        sk_ed[t] = 1;
+    } else {
+        sk_my[t].on = 1;
+        sk_my[t].at = sk_pre[t];
+    }
+}
+static void sk_pre_turn(uint32_t t, int32_t d)       /* PRESETS, one detent: d 1 or -1 */
+{
+    uint32_t i = sk_pre[t] < sk_pre_n(t) ? sk_pre[t] : 0u;
+    if (sk_ed[t]) {
+        sk_mine(t, 0);
+        sk_preset(t, d > 0 ? sk_pre_step(t, i, 1) : i);
+    } else if (sk_my[t].on && (d > 0 ? i : sk_pre_step(t, i, -1)) == sk_my[t].at) {
+        sk_mine(t, 1);
+    } else {
+        sk_preset(t, sk_pre_step(t, i, d));
+    }
 }
 
 /* ----------------------------------------------------- the machine --- */
@@ -460,6 +505,7 @@ static void sk_snd_new(void)                         /* (the audio held or not y
     static const uint8_t VOL[NTRACK] = {110, 96, 80, 80, 96, 96, 80, 90};
     uint8_t k[KIT_LEN];
     uint32_t t;
+    memset(sk_my, 0, sizeof sk_my);
     a3_defaults();                                   /* (every track the LXR's; bank B as new) */
     kit_init_values(k);
     memcpy(morph_par, k, KIT_LEN);

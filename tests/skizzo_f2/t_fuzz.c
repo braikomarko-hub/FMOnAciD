@@ -46,8 +46,8 @@ int main(int c, char **v)
     if (sk.running) press(B_PLAY);
     while (mi_r != mi_w) run_ms(10);
     for (t = 0; t < 8; t++) { midi_enqueue(0xB | 0xFC << 8, 1); if (sk.mkey[t]) midi_enqueue(8 | (0x80 + t) << 8 | (sk.mkey[t] - 1u) << 16, 1); }
-    run_ms(100);
-    for (t = 0; t < 8; t++) if (sk.glen[t] || sk.hear_left[t] || sk.mkey[t]) die("a note left open", n);
+    run_ms(400);                                     /* (a note heard at 30 BPM lasts 292 ms) */
+    for (t = 0; t < 8; t++) if (sk.glen[t] || sk.hear_left[t] || sk.mkey[t]) { printf("track %u glen %u hear %u key %u run %u ext %u page %u save_pend %u muted %u\n", t, sk.glen[t], sk.hear_left[t], sk.mkey[t], sk.running, sk.ext, ui.page, ui.save_pend, sg.mute); die("a note left open", n); }
     if (slowest > CLOCKS_PER_SEC) die("a pass of the main loop over a second", n);
     printf("ok: seed %s: %u actions, the longest pass %.3f s\n", v[1], n, (double)slowest / CLOCKS_PER_SEC);
     return 0;

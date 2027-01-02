@@ -50,6 +50,9 @@ static struct {
     uint32_t pump_seen;
     uint8_t pump_up;
 } sk;
+static uint8_t sk_vis;                               /* the pattern the panel shows and edits: the one that plays, taken
+                                                      * once a pass of the panel (sk_ui.c), so an edit never straddles two */
+static uint32_t sk_shown(void) { return sk_vis; }
 static volatile uint8_t sk_tempo_new;                /* the tempo knob moved */
 
 /* the audio interrupt held around a change the sequencer must not see half done (no nesting needed: kept safe anyway) */
@@ -177,7 +180,11 @@ static RAMHOT void sk_tick(void)
             midi_rt(0xF8u);
         sk.clk = (uint8_t)((sk.clk + 1u) & 3u);
     }
-    if (sk.tk == 0u) {
+    if (sk.tk >= 24u && !sk.odd && sk.next < SK_NPAT && sk.gstep >= sk_plen(&sk_pat[sk.pat])) {
+        sk.tk -= 24u;                                /* (another pattern starts here, after an odd number of steps: its
+                                                      * first step is on the beat, the swing counted from it) */
+        sk_step();
+    } else if (sk.tk == 0u) {
         sk.odd = 0;
         sk_step();
     } else if (!sk.odd && sk.tk >= 24u + sk_shuffle()) {   /* (>=: the swing turned down between: late, never lost) */
@@ -195,9 +202,11 @@ static void sk_start_isr(void)                       /* (the audio interrupt, or
         sk.pat = sk.next;
     sk_pat_start(sk.pat);
     for (t = 0; t < NTRACK; t++) {
+        voice_hold(t, 0);                            /* (a note still held, from a start before or heard while stopped) */
         sk.play[t] = 255;
         sk.glen[t] = 0;
         sk.hear_left[t] = 0;
+        sk.mkey[t] = 0;
     }
     sk.tk = sk.odd = sk.tie = sk.clk = 0;
     sk.owed = 0;
@@ -229,13 +238,13 @@ static void sk_pat_go(uint32_t p)                    /* pattern p: now, or when 
     if (p >= SK_NPAT)
         return;
     lk_in();
-    if (!sk.running)
+    if (!sk.running) {
         sk_pat_start(p);
-    else
+        sk_vis = (uint8_t)p;
+    } else
         sk.next = (uint8_t)(p == sk.pat ? 255u : p);
     lk_out();
 }
-static uint32_t sk_shown(void) { return sk.pat; }    /* the pattern the panel shows and edits: the one that plays */
 
 /* track t heard once, from the main loop (while stopped): t | note << 8 | velocity << 16 */
 #define SK_HQ 16u
@@ -355,6 +364,15 @@ static RAMHOT void sk_seq_block(void)
         }
         if (sk.owed)
             sk.acc_q16 += BLOCK << 16;
+        if (sk.c_gap >= FS) {                        /* (the clock gone for a second: no note waits for it) */
+            uint32_t t;
+            for (t = 0; t < NTRACK; t++)
+                if (((sk.tie >> t) & 1u) || sk.glen[t]) {
+                    voice_hold(t, 0);
+                    sk.glen[t] = 0;
+                }
+            sk.tie = 0;
+        }
         return;
     }
     while (sk.acc_q16 >= sk.tick_q16) {
@@ -369,7 +387,7 @@ static void sk_pats_init(void)
     for (p = 0; p < SK_NPAT; p++) {
         for (t = 0; t < NTRACK; t++) {
             for (s = 0; s < SK_NSTEP; s++) {
-                sk_pat[p].v[t][s] = SK_VDEF;
+                sk_pat[p].v[t][s] = s < 16u ? SK_VDEF : 0u;   /* (0: never written, sk_len_set) */
                 sk_pat[p].n[t][s] = SK_NDEF;
             }
             sk_pat[p].len[t] = 16;

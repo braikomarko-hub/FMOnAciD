@@ -26,7 +26,10 @@ static struct {
     uint32_t seq[PROJ_NLOG];
     uint16_t bpm[PROJ_NLOG];
     uint8_t npat[PROJ_NLOG];
-    uint8_t cur;                                     /* the project open: SAVE's */
+    uint8_t cur;                                     /* the project open: SAVE's; 255 none yet */
+    uint32_t stamp;                                  /* the writes counted, over all the projects: the last one is the newest */
+    uint8_t newest;                                  /* .. whose it is */
+    uint32_t cur_sig;                                /* .. as it is in the flash (session_sig) */
     uint32_t saved_sig, last_sig, failed_sig, sig_ms, idle_since;
     int8_t auto_err;
 } pj;
@@ -38,10 +41,10 @@ typedef struct { void *p; uint32_t n; } sk_chunk_t;
 static uint8_t sk_ms[8];                             /* machine of each voice, as saved */
 static const sk_chunk_t SK_SAVE[] = {
     {sk_pat, sizeof sk_pat}, {par_bk, sizeof par_bk}, {a3_kn, sizeof a3_kn}, {a3_oth, sizeof a3_oth}, {sk_ms, sizeof sk_ms},
-    {rk, RK_N}, {sk_pre, sizeof sk_pre}, {&sg, sizeof sg}, {&sk_sel, 1}};
+    {rk, RK_N}, {sk_pre, sizeof sk_pre}, {sk_ed, sizeof sk_ed}, {&sg, sizeof sg}, {&sk_sel, 1}};
 #define SK_NSAVE (sizeof SK_SAVE / sizeof SK_SAVE[0])
 #define SK_SAVE_LEN ((uint32_t)(sizeof sk_pat + sizeof par_bk + sizeof a3_kn + sizeof a3_oth + sizeof sk_ms + RK_N + \
-                                sizeof sk_pre + sizeof sg + 1u))
+                                sizeof sk_pre + sizeof sk_ed + sizeof sg + 1u))
 _Static_assert(sizeof(sk_pat_t) * SK_NPAT + 2u * NPAR + 8u * 64u < PROJ_SLOT - PROJ_OFF, "SkiZzo: a project fits its slot");
 static void sk_ms_take(void)
 {
@@ -50,9 +53,9 @@ static void sk_ms_take(void)
         sk_ms[v] = a3_on[v];
     sg.pat = sk.pat;
 }
-static uint32_t session_sig(void)                    /* changed since? (the track and the pattern shown don't count) */
+static uint32_t session_sig(void)                    /* changed since? (the track and the pattern shown, the mutes don't count) */
 {
-    uint32_t h = 2166136261u, i, j;
+    uint32_t h = 2166136261u, i, j;                  /* (sk_pre, sk_ed: what the sounds are called, not what they are: in) */
     for (i = 0; i < SK_NSAVE; i++) {
         const uint8_t *p = SK_SAVE[i].p;
         if (SK_SAVE[i].p == (void *)&sk_sel || SK_SAVE[i].p == (void *)&sg)
@@ -64,7 +67,7 @@ static uint32_t session_sig(void)                    /* changed since? (the trac
     }
     h = (h ^ sg.bpm) * 16777619u;
     h = (h ^ (sg.swing | (uint32_t)sg.pump << 8 | (uint32_t)sg.comp << 16 | (uint32_t)sg.mvol << 24)) * 16777619u;
-    return (h ^ sg.mute) * 16777619u;
+    return h;
 }
 
 /* ------------------------------------------------------ the flash --- */
@@ -84,6 +87,12 @@ static uint32_t fx_scan(void)                        /* Elixir's, FMOnAcid's, Wy
         for (i = 0; i < 3u; i++)
             if (w == M[i])
                 r |= 1u << ph;
+        if (w == PROJ_MAGIC) {                       /* (SkiZzo's, whole, of a version this one can't read: kept too) */
+            proj_hdr_t h;
+            if (!st_read(phys_base(ph), &h, sizeof h) && h.hcrc == st_crc32(&h, sizeof h - 4u) &&
+                (h.version != PROJ_VERSION || h.len != SK_SAVE_LEN))
+                r |= 1u << ph;
+        }
     }
     return r;
 }
@@ -94,12 +103,18 @@ static void proj_scan(void)
         pj.phys[l] = -1;
         pj.seq[l] = pj.bpm[l] = pj.npat[l] = 0;
     }
+    pj.stamp = 0;
+    pj.newest = 255;
     if (!flash_ok)
         return;
     for (ph = 0; ph < PROJ_NPHYS; ph++) {
         proj_hdr_t h;
         if (hdr_read(ph, &h))
             continue;
+        if (pj.newest == 255u || (int32_t)(h.rsv[2] - pj.stamp) > 0) {
+            pj.stamp = h.rsv[2];
+            pj.newest = (uint8_t)h.logical;
+        }
         l = h.logical;
         if (pj.phys[l] < 0 || (int32_t)(h.seq - pj.seq[l]) > 0) {
             pj.phys[l] = (int8_t)ph;
@@ -186,11 +201,24 @@ static int proj_write(uint32_t l)
     h.n303 = sk_n303();
     for (i = h.npat = 0; i < SK_NPAT; i++)
         h.npat += (uint32_t)pat_used(&sk_pat[i]);
+    h.rsv[2] = pj.stamp + 1u;
+    if (l == PROJ_AUTO) {                            /* (the session knows whose it is) */
+        h.rsv[0] = pj.cur;
+        h.rsv[1] = pj.cur_sig;
+    }
     h.hcrc = st_crc32(&h, sizeof h - 4u);
     if (st_prog(phys_base(target), &h, sizeof h))
         return -5;
     proj_scan();
     return pj.phys[l] == (int8_t)target ? 0 : -6;
+}
+static uint8_t sk_up;                                /* the audio runs (ui_boot): only then can flash_hush wait for it */
+static void sk_hush(int on)
+{
+    if (sk_up && on)
+        flash_hush();
+    else
+        flash_unhush();
 }
 static int proj_save(uint32_t l)                     /* (stopped: the erases hold the audio) */
 {
@@ -198,6 +226,10 @@ static int proj_save(uint32_t l)                     /* (stopped: the erases hol
     flash_hush();
     rc = proj_write(l);
     flash_unhush();
+    if (!rc && l < PROJ_USER) {
+        pj.cur = (uint8_t)l;
+        pj.cur_sig = session_sig();
+    }
     return rc;
 }
 
@@ -235,7 +267,17 @@ static void sk_sane(void)                            /* every value in its range
         sk_ms[i] = sk_ms[i] == 1u;
         n += sk_ms[i];
     }
-    (void)n;
+    for (i = NTRACK; i-- && n > SK_303_MAX;)         /* (more 303s than this one plays: the last ones back to the LXR) */
+        if (sk_ms[sk_trk_v[i]]) {
+            uint32_t v = sk_trk_v[i];
+            for (j = 0; j < A3_NPOST; j++) {
+                uint8_t *q = &par_bk[SK_BANK(v)][a3_pp(j, SK_SLOT[v])], x = *q;
+                *q = a3_oth[v][j];
+                a3_oth[v][j] = x;
+            }
+            sk_ms[v] = 0;
+            n--;
+        }
     for (i = 0; i < RK_N; i++)
         if (rk[i] > RK_MAX[i])
             rk[i] = RK_MAX[i];
@@ -253,9 +295,11 @@ static void sk_state_on(void)                        /* the values just put in, 
     for (v = 0; v < 8u; v++)
         a3v_set(v, sk_ms[v]);
     sk_unn = 0;
+    memset(sk_my, 0, sizeof sk_my);
     out_vol = sg.mvol;
     sk_tempo_new = 1;
     sk_pat_start(sg.pat);
+    sk_vis = sg.pat;
     rk_sync();
     snd_post_all();
     sk_all_b = 1;
@@ -264,7 +308,7 @@ static void proj_new(void)                           /* everything as new */
 {
     if (sk.running)
         sk_stop();
-    lk_in();
+    sk_hush(1);                                      /* (silent, not held: it takes a while) */
     sk_pats_init();
     sg.bpm = 130;
     sg.swing = 50;
@@ -278,8 +322,13 @@ static void proj_new(void)                           /* everything as new */
     out_vol = sg.mvol;
     sk_unn = 0;
     sk_tempo_new = 1;
+    lk_in();
     sk_pat_start(0);
+    sk_vis = 0;
     lk_out();
+    sk_hush(0);
+    pj.cur = 255;                                    /* (SAVE finds it a place: never over the one that was open) */
+    pj.cur_sig = session_sig();                      /* (nothing in it to lose yet) */
 }
 static int proj_load(uint32_t l)                     /* read through first (its CRC), then put in */
 {
@@ -299,10 +348,10 @@ static int proj_load(uint32_t l)                     /* read through first (its 
         return -3;
     if (sk.running)
         sk_stop();
-    flash_hush();                                    /* (silent while half of it is in) */
+    sk_hush(1);                                      /* (silent while half of it is in) */
     for (i = 0, off = 0; i < SK_NSAVE; off += SK_SAVE[i].n, i++)
         if (st_read(base + off, SK_SAVE[i].p, SK_SAVE[i].n)) {
-            flash_unhush();
+            sk_hush(0);
             proj_new();
             return -4;
         }
@@ -310,17 +359,29 @@ static int proj_load(uint32_t l)                     /* read through first (its 
     sk_sane();
     sk_state_on();
     lk_out();
-    flash_unhush();
+    sk_hush(0);
+    if (l < PROJ_USER) {
+        pj.cur = (uint8_t)l;
+        pj.cur_sig = session_sig();
+    } else {
+        pj.cur = h.rsv[0] < PROJ_USER ? (uint8_t)h.rsv[0] : 255u;
+        pj.cur_sig = h.rsv[1];
+    }
     return 0;
 }
 
 /* ------------------------------------------------- power-on, autosave --- */
+static uint32_t auto_sig(void)                       /* what the session holds: all that, the mutes, whose it is */
+{
+    uint32_t h = (session_sig() ^ (sg.mute | ((uint32_t)pj.cur + 1u) << 8)) * 16777619u;
+    return (h ^ pj.cur_sig) * 16777619u;
+}
 static void persist_boot(void)
 {
     uint32_t f = irq_save();
     flash_ok = FL_JEDEC_OK(FL_FAR(fl_jedec_ram)());
     irq_restore(f);
-    pj.cur = 0;
+    pj.cur = 255;
     if (!flash_ok)
         return;
     fx_found = (uint8_t)fx_scan();
@@ -330,9 +391,10 @@ static void persist_boot(void)
 static void session_boot(void)                       /* (before the audio) */
 {
     proj_new();
-    if (proj_exists(PROJ_AUTO) && proj_load(PROJ_AUTO))
+    /* the last thing written is the last state: a project saved just before the power went is newer than the session */
+    if (pj.newest < PROJ_NLOG && proj_load(pj.newest) && (pj.newest == PROJ_AUTO || !proj_exists(PROJ_AUTO) || proj_load(PROJ_AUTO)))
         pj.auto_err = -7;
-    pj.saved_sig = pj.last_sig = session_sig();
+    pj.saved_sig = pj.last_sig = auto_sig();
 }
 static int fx_erase(void)                            /* the user said so: the others' headers, so their projects */
 {
@@ -362,7 +424,7 @@ static void autosave_poll(void)                      /* stopped, quiet and left 
     if (fm1_ms - pj.sig_ms < 2000u)
         return;
     pj.sig_ms = fm1_ms;
-    sig = session_sig();
+    sig = auto_sig();
     if (sig == pj.saved_sig || sig == pj.failed_sig || sig != pj.last_sig) {
         pj.idle_since = fm1_ms;
         pj.last_sig = sig;
