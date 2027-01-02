@@ -6,14 +6,28 @@
 #define SKQ 128u
 static uint16_t skq[SKQ];
 static volatile uint32_t skq_w, skq_r;
-static volatile uint8_t sk_all_b;                    /* every parameter of bank B's two voices again */
+/* sk_all_b (acid303_mach.c): every parameter of bank B's two voices again */
+/* where bank b's parameter p is: on a 303 track what follows the voice waits in a3_oth (sound.c A3_POST): with lxr, all
+ * of it (a sound loaded or read is the LXR's: kpar's), else the LXR's alone (a knob turned is the 303's: par_set's).
+ * The main loop's: it never picks the bank */
+static uint8_t *sk_kpar(uint32_t b, uint32_t p, int lxr)
+{
+    uint32_t s = par_voice(p), vi = s > 5u ? 255u : b ? VX_B[s] : s, i;
+    if (A3_ON(vi))
+        for (i = lxr ? 0u : A3_NHEARD; i < A3_NPOST; i++)
+            if (a3_pp(i, s) == p)
+                return &a3_oth[vi][i];
+    return &par_bk[b][p];
+}
 /* the main loop's write of bank B's parameter p (the LXR's numbers: the hi-hat's for voice 6, Drum 1's for voice 7) */
 static void sk_par_set_b(uint32_t p, uint32_t v)
 {
+    uint8_t *w;
     if (p >= NPAR)
         return;
-    par_bk[1][p] = (uint8_t)v;
-    if (!par_sound(p))
+    w = sk_kpar(1, p, 0);                            /* (a 303 there: the LXR's alone wait) */
+    *w = (uint8_t)v;
+    if (!par_sound(p) || w != &par_bk[1][p])
         return;
     if (skq_w - skq_r >= SKQ) {
         sk_all_b = 1;
@@ -64,14 +78,17 @@ static void sk_b_init(void)
     kit_init_values(k);
     for (i = 0; i < KIT_LEN; i++)
         par_bk[1][kit_par(i)] = k[i];
+    velo_mod[SK_V_HAT2].own = lfo_mod[SK_V_HAT2].own = lfo2_mod[SK_V_HAT2].own = 5;
+    velo_mod[SK_V_DRUM4].own = lfo_mod[SK_V_DRUM4].own = lfo2_mod[SK_V_DRUM4].own = 0;
     sk_all_b = 1;
 }
-/* bank B's voice of the LXR's voice s (0: the drum, 5: the hi-hat) takes bank A's sound of voice s as it is */
+/* bank B's voice of the LXR's voice s (0: the drum, 5: the hi-hat) takes bank A's LXR sound of voice s */
 static void sk_b_take(uint32_t s)
 {
     uint32_t p;
     for (p = 0; p < NPAR; p++)
         if (par_sound(p) && par_voice(p) == s)
-            sk_par_set_b(p, par_bk[0][p]);
+            *sk_kpar(1, p, 1) = *sk_kpar(0, p, 1);
+    sk_all_b = 1;
 }
 #endif

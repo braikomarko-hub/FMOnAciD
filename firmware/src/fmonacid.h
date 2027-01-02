@@ -10,14 +10,24 @@
 #endif
 #define FMONACID_VERSION "0.3.1"                       /* its own version; its package identity is FM-1_303XXYYZZ
                                                       * (tools/build.py), not Elixir's FM-1_359.. */
+#include "skizzo.h"
+#if SKIZZO
+#define A3_NV 8u                                     /* (SkiZzo: any voice can be a 303) */
+#else
+#define A3_NV 3u                                     /* the voices that can be a 303: Drum 1-3 */
+#endif
 #if FMONACID
 #define MDL_T(vi) 0u                                 /* a Rings or Plaits model playing on D1-D3 */
 #define MI_T(vi)  0u                                 /* MICRO's type */
 #define EN_ON(vi) 0                                  /* ENSEMBLE */
 #define NZ_ON(vi) 0                                  /* NOISE */
-#define A3_ON(vi) ((vi) <= 2u && a3_on[vi])          /* the track is a 303 (acid303_voice.c) */
+#define A3_ON(vi) ((vi) < A3_NV && a3_on[vi])          /* the track is a 303 (acid303_voice.c) */
 #define RK_LIVE (rum_on)                             /* the rumble sounds (rumble.c) */
+#if SKIZZO
+#define A3_MASK() (*(const uint32_t *)(const void *)&a3_on[0] | *(const uint32_t *)(const void *)&a3_on[4])   /* any 303 (not a mask) */
+#else
 #define A3_MASK() ((uint32_t)a3_on[0] | (uint32_t)a3_on[1] << 1 | (uint32_t)a3_on[2] << 2)   /* the 303 tracks */
+#endif
 #else
 #define A3_ON(vi) 0
 #define A3_MASK() 0u

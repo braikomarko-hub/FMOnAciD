@@ -12,15 +12,15 @@
 
 #define A3_INC0 6370029u                             /* note 60 plays C2, 65.406 Hz: floor(f / 44100 * 2^32) */
 #define A3_AUTO_OFF 60u                              /* blocks (87 ms) */
-static a3_t a3v[3];                                 /* (plain RAM: .ram_buf is full) */
-static uint8_t a3_on[3], a3_accent[3], a3_owned[3], a3_tmo[3];
+static a3_t a3v[A3_NV];                                 /* (plain RAM: .ram_buf is full) */
+static uint8_t a3_on[A3_NV] __attribute__((aligned(4))), a3_accent[A3_NV], a3_owned[A3_NV], a3_tmo[A3_NV];
 /* the knobs: Cutoff Reso Env Decay Accent Wave (0 saw, 1 square) Tune (64: in tune, 10 cents a step), dEVILish's twelve
  * (A3K_DV: OVDR FM TRCK VDEC SLID ADEC SATK SWP SPD MUFF CUTX ENVX) and its switch. a3_lk: the playing step's locks
  * (255 none); a3_app: what the voice has */
 enum { A3K_CUT, A3K_RES, A3K_ENV, A3K_DEC, A3K_ACC, A3K_WAVE, A3K_TUNE, A3K_DV, A3K_DVON = A3K_DV + 12, A3K_N };
 static const uint8_t A3K_DEF[A3K_N] = {52, 90, 70, 50, 90, 0, 64, 25, 0, 0, 64, 0, 50, 0, 0, 1, 0, 0, 0, 0};
 static const uint8_t A3K_MAX[A3K_N] = {127, 127, 127, 127, 127, 1, 127, 127, 127, 127, 127, 127, 127, 127, 2, 2, 2, 1, 1, 1};
-static uint8_t a3_kn[3][A3K_N], a3_lk[3][A3K_N], a3_app[3][A3K_N];
+static uint8_t a3_kn[A3_NV][A3K_N], a3_lk[A3_NV][A3K_N], a3_app[A3_NV][A3K_N];
 #define A3_LK 960u                                   /* their lock codes: A3_LK + the knob (seq.c lk_*: 10 bits) */
 static inline uint32_t a3_x(uint32_t vi, uint32_t i) { return a3_lk[vi][i] != 255u ? a3_lk[vi][i] : a3_kn[vi][i]; }
 #ifdef A3_TAP                                        /* (tests/acid303_seq_test.c: the voice's events and samples) */

@@ -6,6 +6,10 @@
 #           with SKIZZO 0 (the old engine through the new macros) and SKIZZO 1 (voices 6 and 7 silent)
 #   test 2: each new voice against the old voice of its kind with the same sound, all 85 factory kits:
 #           the voice's samples and the stereo mix the same; and a control (one knob a step off) that must differ
+#   test 3: the 303 on each of the eight voices: voice, mix and the 303 core's samples the same as on Drum 2; the LXR's
+#           parameters as they were after it. With MODEL (model_v7's directory in octabam, and O3K_LIB, its libo3k.so):
+#           the core's samples against the OCTA303 model too
+#   test 4: an old voice and a new one linked (choke, cross modulation, LFO, velocity, retrigger, decimation of all)
 # Written by Claude (Anthropic) for Marko Brajkovic.
 set -e
 cd "$(dirname "$0")/../.."
@@ -53,3 +57,24 @@ for m in 5 0; do
     ./t2n_$m x 3; ./t2n_$m y 3
     if cmp -s x_mix.bin y_mix.bin; then echo "FAIL: the control did not differ"; exit 1; else echo "ok: control differs"; fi
 done
+cd ../..
+for t in t3 t4; do $CC $F -DSKIZZO=1 tests/skizzo_f0b/$t.c -o $O/$t -lm; done
+cd $O
+./t3 1 r
+for v in 0 2 3 4 5 6 7; do
+    ./t3 $v q
+    for f in cap.bin mix.bin y.raw ev.txt; do cmp r_$f q_$f; done
+done
+./t3 4 q n
+if cmp -s r_mix.bin q_mix.bin; then echo "FAIL: test 3's control did not differ"; exit 1; fi
+echo "ok: test 3: the 303 the same on the eight voices; control differs"
+if [ -n "$MODEL" ]; then
+    for v in 0 1 2 3 4 5 6 7; do ./t3 $v m m; python3 ../../tools/fmonacid/check_acid303.py "$MODEL" - seq m_ev.txt m_y.raw | tail -1; done
+fi
+n=0
+for k in 5 0; do for s in 0 1 2 3 4 5 6 7 8 9; do
+    ./t4 $k $s x; ./t4 $k $s y; ./t4 $k $s n
+    if cmp -s x_mix.bin y_mix.bin && ! cmp -s x_mix.bin n_mix.bin; then n=$((n + 1)); else echo "FAIL: test 4, kind $k, scenario $s"; fi
+done; done
+echo "test 4: $n of 20 links the same, their controls different"
+[ $n = 20 ]

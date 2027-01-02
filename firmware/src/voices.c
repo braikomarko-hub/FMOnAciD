@@ -71,6 +71,9 @@ typedef struct {
     int32_t amount;              /* Q16 */
     int32_t last;                /* the last source value, Q16 (0..65536) */
     int32_t nv;                  /* 25b: the value it set this block (0..65536), -1 none (sound.c modnodes_block) */
+#if SKIZZO
+    uint8_t own;                 /* its voice's place in the LXR's numbering (0..5; sound.c modnode_move) */
+#endif
 } modnode_t;
 
 typedef struct {
@@ -416,24 +419,25 @@ static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
 }
 
 /* 19b: GATE. A note held (on: the voice's GATE on) or let go: the amp EG's top held until then, then its decay */
-static void voice_hold(uint32_t track, int on)
+static void voice_hold_v(uint32_t vi, int on)
 {
-    slope_eg_t *e = &vc[TRK_V(track)].aeg;
+    slope_eg_t *e = &vc[vi].aeg;
 #if FMONACID
-    if (A3_ON(TRK_V(track))) {                       /* (FMOnAcid: the 303's gate: its end only) */
+    if (A3_ON(vi)) {                       /* (FMOnAcid: the 303's gate: its end only) */
         if (!on)
-            a3v_off(TRK_V(track));
+            a3v_off(vi);
         return;
     }
 #endif
     if (on) {
-        e->hold = vc[TRK_V(track)].gate;
+        e->hold = vc[vi].gate;
         return;
     }
     e->hold = 0;
     if (e->state == EG_H)
         e->state = EG_D;
 }
+static void voice_hold(uint32_t track, int on) { voice_hold_v(TRK_V(track), on); }
 /* .. a tied note's next: the voice's pitch there, nothing struck again (legato) */
 static void voice_legato(uint32_t track, uint32_t note)
 {
@@ -1053,7 +1057,7 @@ static void voices_render(uint32_t lo, uint32_t hi)
         int32_t pk = 0;
         if (V_ISX(vi))                               /* (SkiZzo: the sink: nothing to play) */
             continue;
-        if (V_ISD(vi))
+        if (V_ISD(vi) || A3_ON(vi))                  /* (a 303 is drum_block's, whatever the voice: SkiZzo) */
             drum_block(v, b);
         else if (MI_T(vi))
             micro_block(v, b);
