@@ -17,9 +17,39 @@
  * block); cross modulation from another voice (DUCK: its envelope turns this one down, FILTER: opens this one's
  * filter, RING: multiplies the two). The voices render first, then the cross modulation, then the mixer. */
 
+#include "skizzo.h"
+enum { V_DRUM1, V_DRUM2, V_DRUM3, V_SNARE, V_CYM, V_HAT };
+#if SKIZZO
+/* SkiZzo: eight voices and the sink (sound.c sk_bank): a voice's kind, no longer its number; a track's voice */
+#define NVOICE 9
+#define NTRACK 8
+enum { VK_DRUM, VK_SNARE, VK_CYM, VK_HAT, VK_NONE };
+static const uint8_t VKIND[NVOICE] = {VK_DRUM, VK_DRUM, VK_DRUM, VK_SNARE, VK_CYM, VK_HAT, VK_HAT, VK_DRUM, VK_NONE};
+#define V_ISD(vi) (VKIND[vi] == VK_DRUM)
+#define V_ISS(vi) (VKIND[vi] == VK_SNARE)
+#define V_ISC(vi) (VKIND[vi] == VK_CYM)
+#define V_ISH(vi) (VKIND[vi] == VK_HAT)
+#define V_ISM(vi) (VKIND[vi] == VK_CYM || VKIND[vi] == VK_HAT)
+#define V_ISX(vi) (VKIND[vi] == VK_NONE)
+/* T1 kick, T2 snare, T3 open hat (its own voice), T4 closed hat, T5 T6 drums (the 303s' places), T7 cymbal, T8 drum */
+static uint8_t sk_trk_v[NTRACK] = {V_DRUM1, V_SNARE, SK_V_HAT2, V_HAT, V_DRUM2, V_DRUM3, V_CYM, SK_V_DRUM4};
+static uint8_t sk_trk_open[NTRACK] = {0, 0, 1, 0, 0, 0, 0, 0};
+#define TRK_V(track) ((track) < NTRACK ? sk_trk_v[track] : (uint32_t)SK_V_SINK)
+#define TRK_OPEN(track) ((track) < NTRACK && sk_trk_open[track])
+#define SK_STEM(vi) ((vi) < 6u)
+#else
 #define NVOICE 6
 #define NTRACK 7
-enum { V_DRUM1, V_DRUM2, V_DRUM3, V_SNARE, V_CYM, V_HAT };
+#define V_ISD(vi) ((vi) <= V_DRUM3)
+#define V_ISS(vi) ((vi) == V_SNARE)
+#define V_ISC(vi) ((vi) == V_CYM)
+#define V_ISH(vi) ((vi) == V_HAT)
+#define V_ISM(vi) ((vi) >= V_CYM)
+#define V_ISX(vi) 0
+#define TRK_V(track) ((track) < V_HAT ? (track) : (uint32_t)V_HAT)
+#define TRK_OPEN(track) ((track) == 6u)
+#define SK_STEM(vi) 1
+#endif
 enum { SH_LXR, SH_FOLD, SH_CLIP, SH_ASYM, SH_RECT, SH_FUZZ, SH_TAPE, SH_SFOLD, SH_BITE, NSHAPE };   /* the waveshapers
                                                                   * (shape_block; 23a: FUZZ .. BITE) */
 enum { XM_DUCK, XM_FILTER, XM_RING, NXMODE };                  /* the cross modulation's modes (xmod_block) */
@@ -311,7 +341,7 @@ static void flt_key(svf_t *f, uint32_t note)
 
 static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
 {
-    uint32_t vi = track < V_HAT ? track : V_HAT;
+    uint32_t vi = TRK_V(track);
     voice_t *v = &vc[vi];
     if (track < NTRACK)
         trig_count[track]++;
@@ -329,14 +359,14 @@ static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
         return;
     }
 #endif
-    if (vi <= V_DRUM3) {                                 /* Drum_trigger */
+    if (V_ISD(vi)) {                                 /* Drum_trigger */
         osc_reset_phase(&v->osc, trans_offset(v), 1);
         osc_reset_phase(&v->mod, 65536u, 1);
         osc_base_note(&v->osc, note);
         osc_base_note(&v->mod, note);
         v->peg.value = EG_ONE;
         svf_reset(&v->flt);
-    } else if (vi == V_SNARE) {                          /* Snare_trigger */
+    } else if (V_ISS(vi)) {                          /* Snare_trigger */
         osc_reset_phase(&v->osc, trans_offset(v), 0);
         v->peg.value = EG_ONE;
         osc_base_note(&v->osc, note);
@@ -346,8 +376,8 @@ static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
         osc_base_note(&v->osc, note);
         osc_base_note(&v->mod, note);
         osc_base_note(&v->mod2, note);
-        if (vi == V_HAT) {
-            v->is_open = track == 6u;
+        if (V_ISH(vi)) {
+            v->is_open = TRK_OPEN(track);
             v->aeg.dec = v->is_open ? v->dec_open : v->dec_closed;
         }
     }
@@ -359,15 +389,15 @@ static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
         mi_trigger(vi, vel);
     else if (EN_ON(vi))                              /* (0.25: ENSEMBLE's phases) */
         en_trigger(vi);
-    else if (vi <= V_DRUM3 && MDL_T(vi) >= MD_PL0)    /* (0.15: a Plaits engine's) */
+    else if (V_ISD(vi) && MDL_T(vi) >= MD_PL0)    /* (0.15: a Plaits engine's) */
         pl_trigger(vi, vel);
-    else if (vi <= V_DRUM3 && MDL_T(vi))              /* (0.6: a model's strike, at the hit's pitch) */
+    else if (V_ISD(vi) && MDL_T(vi))              /* (0.6: a model's strike, at the hit's pitch) */
         model_trigger(vi, vel, (uint32_t)(((uint64_t)v->osc.note_inc * v->rp) >> 16));
     if (v->rnd[1]) {
-        uint32_t base = vi == V_HAT ? v->aeg.dec : v->dec_base;
+        uint32_t base = V_ISH(vi) ? v->aeg.dec : v->dec_base;
         int32_t y = hit_rand() * v->rnd[1] / 127 * 2;   /* (Q16 octaves of time) */
         v->aeg.dec = (uint32_t)(((uint64_t)base * (uint32_t)exp2_q16(-y)) >> 16);
-    } else if (vi != V_HAT) {
+    } else if (!V_ISH(vi)) {
         v->aeg.dec = v->dec_base;
     }
     v->rnd_f = v->rnd[2] ? hit_rand() * v->rnd[2] / 127 : 0;
@@ -388,16 +418,16 @@ static void voice_trigger(uint32_t track, uint32_t vel, uint32_t note)
 /* 19b: GATE. A note held (on: the voice's GATE on) or let go: the amp EG's top held until then, then its decay */
 static void voice_hold(uint32_t track, int on)
 {
-    slope_eg_t *e = &vc[track < V_HAT ? track : V_HAT].aeg;
+    slope_eg_t *e = &vc[TRK_V(track)].aeg;
 #if FMONACID
-    if (A3_ON(track)) {                              /* (FMOnAcid: the 303's gate: its end only) */
+    if (A3_ON(TRK_V(track))) {                       /* (FMOnAcid: the 303's gate: its end only) */
         if (!on)
-            a3v_off(track);
+            a3v_off(TRK_V(track));
         return;
     }
 #endif
     if (on) {
-        e->hold = vc[track < V_HAT ? track : V_HAT].gate;
+        e->hold = vc[TRK_V(track)].gate;
         return;
     }
     e->hold = 0;
@@ -407,7 +437,7 @@ static void voice_hold(uint32_t track, int on)
 /* .. a tied note's next: the voice's pitch there, nothing struck again (legato) */
 static void voice_legato(uint32_t track, uint32_t note)
 {
-    uint32_t vi = track < V_HAT ? track : V_HAT;
+    uint32_t vi = TRK_V(track);
     voice_t *v = &vc[vi];
     if (track < NTRACK)
         trig_count[track]++;
@@ -418,9 +448,9 @@ static void voice_legato(uint32_t track, uint32_t note)
     }
 #endif
     osc_base_note(&v->osc, note);
-    if (vi != V_SNARE)
+    if (!V_ISS(vi))
         osc_base_note(&v->mod, note);
-    if (vi >= V_CYM)
+    if (V_ISM(vi))
         osc_base_note(&v->mod2, note);
     flt_key(&v->flt, v->osc.base_note);
 }
@@ -445,7 +475,7 @@ static void voice_async(uint32_t vi)
 {
     voice_t *v = &vc[vi];
     uint32_t rp = wear_pitch == 65536u ? v->rp : (uint32_t)(((uint64_t)v->rp * wear_pitch) >> 16);
-    if (vi <= V_DRUM3 || vi == V_SNARE) {
+    if (V_ISD(vi) || V_ISS(vi)) {
         int32_t pe = decay_calc(&v->peg);                /* Q24 */
         uint32_t pmod = 65536u + (uint32_t)(((int64_t)pe * v->peg_amt) >> 24);
         if (v->tr.wave == TR_SNAP && !MI_T(vi) && !EN_ON(vi) && !NZ_ON(vi))   /* (MICRO, ENSEMBLE, NOISE have no
@@ -453,7 +483,7 @@ static void voice_async(uint32_t vi)
             pmod += (uint32_t)(((int64_t)snap_calc(&v->snap, v->tr.inc) * v->tr.vol) >> 15);
         pmod = rp == 65536u ? pmod : (uint32_t)(((uint64_t)pmod * rp) >> 16);   /* (random pitch, tape, WEAR) */
         v->pmod = pmod;
-        if (vi <= V_DRUM3) {
+        if (V_ISD(vi)) {
             v->fm2 = (int32_t)(((int64_t)v->fm1 * pe) >> 24);   /* osc.fmMod = fmModAmount x egPitchVal */
             if (v->aeg.atk == EG_ONE && (v->aeg.state == EG_A || v->aeg.state == EG_REPEAT)) {
                 v->gain = aeg_calc(v);           /* attack 0: no ramp */
@@ -575,12 +605,12 @@ static void drum_block(voice_t *v, int16_t *buf)     /* calcDrumVoiceSyncBlock *
         goto shape;
     }
 #endif
-    if (vi <= V_DRUM3 && MDL_T(vi) >= MD_PL0) {   /* 0.15: a Plaits engine (plaits.c): its own sound */
+    if (V_ISD(vi) && MDL_T(vi) >= MD_PL0) {   /* 0.15: a Plaits engine (plaits.c): its own sound */
         pl_block(vi, v, buf);
         svf_block(&v->flt, v->ftype, buf);
         goto shape;
     }
-    if (vi <= V_DRUM3 && MDL_T(vi)) {             /* 0.9: a model (rings.c), excited by the voice's own sound */
+    if (V_ISD(vi) && MDL_T(vi)) {             /* 0.9: a model (rings.c), excited by the voice's own sound */
         if (mdl[vi].exc) {                           /* (EXCITER: the oscillators, transient and amp EG) */
             osc_block(&v->mod, mb, v->fm1, 0, 0, v->pwm);
             if (v->mix_oscs) {
@@ -985,6 +1015,9 @@ static void modnodes_block(void);                   /* (sound.c) */
 
 /* one block of the six voices into mix_l / mix_r (Q15, unsaturated) */
 static void voice_filter_mods(void);                /* (sound.c) */
+#if SKIZZO
+static void sk_bank(uint32_t b);                    /* (sound.c) */
+#endif
 /* the voices' blocks, a pair (1.0 Phase 10f): the voices render into vb_out while the mixer takes vbuf, the block
  * rendered last time (voices_turn swaps them). Cross modulation and the master compressor's key read vbuf */
 static int16_t vbuf_b[2][NVOICE][BLOCK];
@@ -1018,16 +1051,18 @@ static void voices_render(uint32_t lo, uint32_t hi)
         voice_t *v = &vc[vi];
         int16_t *b = vb_out[vi];
         int32_t pk = 0;
-        if (vi <= V_DRUM3)
+        if (V_ISX(vi))                               /* (SkiZzo: the sink: nothing to play) */
+            continue;
+        if (V_ISD(vi))
             drum_block(v, b);
         else if (MI_T(vi))
             micro_block(v, b);
         else if (EN_ON(vi) || NZ_ON(vi))
             ensemble_block(v, b);
-        else if (vi == V_SNARE)
+        else if (V_ISS(vi))
             snare_block(v, b);
         else
-            metal_block(v, b, vi == V_CYM ? 32768 : 16384);
+            metal_block(v, b, V_ISC(vi) ? 32768 : 16384);
 #ifdef VOICE_CAPTURE
         VOICE_CAPTURE(vi, b);                        /* (host tests: the voice before the mixer) */
 #endif
@@ -1143,6 +1178,8 @@ static void mix_one(uint32_t vi, int16_t *ub)
     int32_t pk = 0;
     uint32_t ch = v->choking;
     (void)ub;
+    if (V_ISX(vi))
+        return;
     if ((v->xsrc && v->xsrc != vi + 1u && v->xamt && v->xmode != XM_FILTER) || ch) {
         memcpy(buf, b, sizeof buf);
         if (v->xsrc && v->xsrc != vi + 1u && v->xamt && v->xmode != XM_FILTER)
@@ -1172,7 +1209,7 @@ static void mix_one(uint32_t vi, int16_t *ub)
     if (pk > 64)
         voice_active |= 1u << vi;
 #if UAC_STEMS
-    if (ub) {                                        /* its stem; OUT of the mix: nothing more */
+    if (ub && SK_STEM(vi)) {                         /* its stem; OUT of the mix: nothing more */
         int16_t *st = ub + 2u + vi;
         for (i = 0; i < BLOCK; i++, st += UAC_NCH)
             *st = b[i];
@@ -1192,6 +1229,12 @@ static void voices_block(void)
     vb_turned = 0;
     modnodes_block();                                /* reset the targets, velocity and LFO modulation */
     voice_filter_mods();                             /* random per hit, cross modulation's FILTER */
+#if SKIZZO
+    sk_bank(1);                                      /* (SkiZzo: bank B's two voices) */
+    modnodes_block();
+    voice_filter_mods();
+    sk_bank(0);
+#endif
     for (vi = 0; vi < NVOICE; vi++) {
         voice_async(vi);
     }
@@ -1316,13 +1359,13 @@ static void voices_init(void)                       /* initDrumVoice, Snare_init
         v->osc.midi_freq = v->mod.midi_freq = v->mod2.midi_freq = 70u << 8 | 64u;
         v->osc.base_note = v->mod.base_note = v->mod2.base_note = SEQ_DEFAULT_NOTE;
         v->osc.wave = (uint8_t)(i <= V_DRUM3 ? W_TRI + i : W_TRI);
-        v->mod.wave = (uint8_t)(i >= V_CYM ? W_SINE : W_TRI);
+        v->mod.wave = (uint8_t)(V_ISM(i) ? W_SINE : W_TRI);
         v->mod2.wave = W_NOISE;
         v->osc.rng = 0x9E3779B9u + 0x01000193u * (3u * i);   /* (each its own, never 0) */
         v->mod.rng = 0x9E3779B9u + 0x01000193u * (3u * i + 1u);
         v->mod2.rng = 0x9E3779B9u + 0x01000193u * (3u * i + 2u);
         mi[i].rng = 0x2545F491u + 0x01000193u * (i + 1u);   /* (24: MICRO's noise) */
-        if (i == V_SNARE)
+        if (V_ISS(i))
             v->mod.wave = W_NOISE;                   /* the snare's noise (Snare_calcSyncBlock: calcNoiseBlock) */
         v->fm1 = v->fm2 = 16384;
         v->peg_amt = 32768;

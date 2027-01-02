@@ -1,0 +1,55 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# SkiZzo F0b: the engine with eight voices (firmware/src/skizzo.h, sound.c sk_bank) against FMOnAcid 0.3.1 as it was
+# (commit 90de312, taken from git into build/ref_src). Needs build/gen (tools/gen.sh) and the repository's history.
+#   test 1: the six old voices (one a 303) and the mix with the effects: the same files as the reference's,
+#           with SKIZZO 0 (the old engine through the new macros) and SKIZZO 1 (voices 6 and 7 silent)
+#   test 2: each new voice against the old voice of its kind with the same sound, all 85 factory kits:
+#           the voice's samples and the stereo mix the same; and a control (one knob a step off) that must differ
+# Written by Claude (Anthropic) for Marko Brajkovic.
+set -e
+cd "$(dirname "$0")/../.."
+O=build/f0b
+REF=90de312
+mkdir -p $O && rm -rf build/ref_src && mkdir -p build/ref_src
+git archive $REF firmware/src tests/engine_host.h | tar -x -C build/ref_src
+CC="${CC:-cc}"
+cat > $O/ref.c <<'EOF'
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+static int16_t capbuf_[6][64];
+#define VOICE_CAPTURE(v, b) memcpy(capbuf_[v], b, sizeof capbuf_[v])
+#include "engine_host.h"
+#include "script.h"
+int main(void)
+{
+    int32_t blk[BLOCK * 2]; uint32_t b;
+    fcap = fopen("ref_cap.bin", "wb"); fmix = fopen("ref_mix.bin", "wb");
+    engine_init(); master_q12 = 4096; script_setup();
+    for (b = 0; b < NBLK; b++) { script_hits(b); host_stems_on = 1; host_stem_w = 0; engine_block(blk);
+        fwrite(capbuf_, 1, sizeof capbuf_, fcap); fwrite(host_stems, sizeof host_stems[0], BLOCK, fmix); }
+    return 0;
+}
+EOF
+$CC -O2 -w -I build/gen -I build/ref_src/tests -I build/ref_src/firmware/src -I tests/skizzo_f0 $O/ref.c -o $O/ref -lm
+F="-O2 -w -I build/gen -I firmware/src -I tests"
+for k in 0 1; do $CC $F -DSKIZZO=$k tests/skizzo_f0b/t1.c -o $O/t1_$k -lm; done
+for m in 5 0; do
+    $CC $F -DSKIZZO=1 -DMODE=$m -DKIT=3 tests/skizzo_f0b/t2.c -o $O/t2_$m -lm
+    $CC $F -DSKIZZO=1 -DMODE=$m -DKIT=3 -DNEG tests/skizzo_f0b/t2.c -o $O/t2n_$m -lm
+done
+cd $O
+./ref
+for k in 0 1; do ./t1_$k; cmp ref_cap.bin cut_cap.bin; cmp ref_mix.bin cut_mix.bin; echo "ok: test 1, SKIZZO=$k: six voices and mix identical to $REF"; done
+for m in 5 0; do
+    n=0
+    for k in $(seq 0 84); do
+        ./t2_$m x $k; ./t2_$m y $k
+        if cmp -s x_cap.bin y_cap.bin && cmp -s x_mix.bin y_mix.bin; then n=$((n + 1)); else echo "FAIL: test 2, voice kind $m, kit $k"; fi
+    done
+    echo "test 2, old voice $m: $n of 85 kits identical"
+    [ $n = 85 ]
+    ./t2n_$m x 3; ./t2n_$m y 3
+    if cmp -s x_mix.bin y_mix.bin; then echo "FAIL: the control did not differ"; exit 1; else echo "ok: control differs"; fi
+done

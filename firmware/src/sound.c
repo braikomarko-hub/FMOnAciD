@@ -64,7 +64,7 @@ enum {
     PAR_MC_SRC,
     PAR_MC_GAIN,
     PAR_MC_MIX,
-    PAR_L2RATE1,                                 /* 25b: each track's LFO 2 (voices.c vc[].lfo2): RATE, AMOUNT, TARGET
+    PAR_L2RATE1,                                 /* 25b: each track's LFO 2 (voices.c vc[VX()].lfo2): RATE, AMOUNT, TARGET
                                                   * (25a's list, its own voice's), WAVE, MODE, SYNC, RETRIGGER, OFFSET */
     PAR_L2AMT1 = PAR_L2RATE1 + 6,
     PAR_L2TGT1 = PAR_L2AMT1 + 6,
@@ -101,7 +101,41 @@ static inline int par_sound(uint32_t p) { return p < END_OF_SOUND_PARAMETERS || 
 static inline uint32_t kit_par(uint32_t i) { return i < END_OF_SOUND_PARAMETERS ? i : i + KIT_GAP; }   /* index -> p */
 static inline uint32_t kit_idx(uint32_t p) { return p < END_OF_SOUND_PARAMETERS ? p : p - KIT_GAP; }   /* p -> index */
 
+#include "skizzo.h"
+#if SKIZZO
+/* SkiZzo: eight voices from the LXR's six-voice parameters. Bank A is the kit as it was (voices 0..5). Bank B is a
+ * second edit buffer in the same numbering, of which two voices exist: its hi-hat (the numbers of voice 5) is voice 6,
+ * its first drum (voice 0) is voice 7; what bank B says of any other voice goes to voice 8, a sink nothing plays, and
+ * its global parameters (effects, master) are not applied. sk_bank picks the bank the parameter code works on: the
+ * audio interrupt's alone (core 0), bank A whenever it is left. Code written by Claude (Anthropic) for Marko
+ * Brajkovic. */
+#define NV6 6u
+static uint8_t par_bk[2][NPAR];
+static uint8_t *par = par_bk[0];                 /* the edit buffer the parameter code works on */
+static uint32_t mod_touched_bk[2][(NPAR + 31) / 32];
+static uint32_t *mod_touched = mod_touched_bk[0];
+static const uint8_t VX_A[6] = {0, 1, 2, 3, 4, 5}, VX_B[6] = {SK_V_DRUM4, SK_V_SINK, SK_V_SINK, SK_V_SINK, SK_V_SINK, SK_V_HAT2};
+static const uint8_t *vx = VX_A;
+static uint8_t pbk;                              /* the bank picked */
+#define VX(i) (vx[i])
+static void sk_bank(uint32_t b)
+{
+    pbk = (uint8_t)b;
+    par = par_bk[b];
+    mod_touched = mod_touched_bk[b];
+    vx = b ? VX_B : VX_A;
+}
+static inline uint32_t sk_vn(uint32_t x) { return x && x <= 6u ? VX(x - 1u) + 1u : x; }   /* a voice named 1..6 */
+static uint32_t par_voice(uint32_t p);           /* (params.c) */
+static inline int sk_b_skip(uint32_t p) { uint32_t v = par_voice(p); return pbk && v != 0u && v != 5u; }
+#else
+#define NV6 NVOICE
+#define VX(i) (i)
+#define pbk 0
+#define sk_vn(x) (x)
+#define sk_b_skip(p) 0
 static uint8_t par[NPAR];                        /* the edit buffer (activeParameters, then Elixir's) */
+#endif
 static uint8_t morph_par[KIT_LEN];               /* the morph target kit (kit layout: kit_par) */
 static uint8_t morph_amt;                        /* 0..255 (PAR_MORPH): 0 = the kit as it is */
 
@@ -175,7 +209,7 @@ static uint32_t xt_par(uint32_t idx, uint32_t vi)   /* a target past the LXR's, 
     uint32_t k = idx - NUM_MOD_TARGETS;
     if (idx < NUM_MOD_TARGETS || k >= NXT)
         return 0;
-    return XT_PAR[k] + (k < XT_NV || k >= XT_NV2 ? (vi < NVOICE ? vi : 0u) : 0u);
+    return XT_PAR[k] + (k < XT_NV || k >= XT_NV2 ? (vi < NV6 ? vi : 0u) : 0u);
 }
 static uint32_t lfo_voice(uint32_t l)                /* LFO l's destination voice (PAR_VOICE_LFO: 1..6; OFF: D1's */
 {                                                    /* .. list, as the UI's target_range) */
@@ -239,7 +273,7 @@ static uint32_t par_max_k(uint32_t p)
     if (p == PAR_MC_RATIO)
         return NCRATIO - 1u;
     if (p == PAR_MC_SRC)
-        return NVOICE;
+        return NV6;
     return 127;
 }
 
@@ -349,11 +383,11 @@ static __attribute__((noinline)) uint32_t a3_post(uint32_t p)   /* p on a 303 tr
 }
 static uint8_t *kpar(uint32_t p)                     /* parameter p of the kit in the edit buffer */
 {
-    uint32_t i = A3_MASK() ? a3_post(p) : 0u;
+    uint32_t i = A3_MASK() && !pbk ? a3_post(p) : 0u;
     return i ? &a3_oth[i >> 8][(i & 255u) - 1u] : &par[p];
 }
-static int a3_mute(uint32_t p) { return A3_MASK() && (a3_post(p) & 255u) > A3_NHEARD; }   /* (the LXR's alone) */
-static int a3_keep(uint32_t p) { return A3_MASK() && a3_post(p); }   /* (morph leaves it) */
+static int a3_mute(uint32_t p) { return A3_MASK() && !pbk && (a3_post(p) & 255u) > A3_NHEARD; }   /* (the LXR's alone) */
+static int a3_keep(uint32_t p) { return A3_MASK() && !pbk && a3_post(p); }   /* (morph leaves it) */
 #else
 #define kpar(p) (&par[p])
 #define a3_mute(p) 0
@@ -364,12 +398,12 @@ static int a3_keep(uint32_t p) { return A3_MASK() && a3_post(p); }   /* (morph l
 static uint32_t par_kit(uint32_t p)
 {
     uint32_t t, k;
-    if (p < NPAR && auto_lk[p >> 5] & 1u << (p & 31u))    /* (0.15: a lock's, found without the search at every other) */
+    if (!pbk && p < NPAR && auto_lk[p >> 5] & 1u << (p & 31u))    /* (0.15: a lock's, found without the search at every other) */
         for (t = 0; t < NTRACK; t++)
             for (k = 0; k < NLANE; k++)
                 if (auto_par[t][k] == p)
                     return auto_val[t][k];
-    if (par_sound(p) && morph_amt && !morph_excluded(p) && !a3_keep(p))
+    if (!pbk && par_sound(p) && morph_amt && !morph_excluded(p) && !a3_keep(p))
         return morph_mix(p, par[p], morph_par[kit_idx(p)], morph_amt);
     return par[p];
 }
@@ -398,7 +432,7 @@ static __attribute__((noinline)) uint32_t rk_over(uint32_t p, uint32_t v)
 static uint32_t par_base(uint32_t p)
 {
     uint32_t v = par_kit(p);
-    if (rum_on && !(p < NPAR && auto_lk[p >> 5] & 1u << (p & 31u)))   /* (a lock of the LXR's own knob: as it is) */
+    if (rum_on && !pbk && !(p < NPAR && auto_lk[p >> 5] & 1u << (p & 31u)))   /* (a lock of the LXR's own knob: as it is) */
         v = rk_over(p, v);
     return v;
 }
@@ -407,7 +441,7 @@ static uint32_t par_base(uint32_t p)
 #endif
 
 /* ------------------------------------------------------------------ apply --- */
-static const uint8_t COARSE_P[NVOICE] = {PAR_COARSE1, PAR_COARSE2, PAR_COARSE3, PAR_COARSE4, PAR_COARSE5, PAR_COARSE6};
+static const uint8_t COARSE_P[NV6] = {PAR_COARSE1, PAR_COARSE2, PAR_COARSE3, PAR_COARSE4, PAR_COARSE5, PAR_COARSE6};
 
 static void set_coarse(osc_t *o, uint32_t itg)
 {
@@ -436,8 +470,10 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
 {
     int32_t f = (int32_t)(q16 > 65536u ? 65536u : q16);
     uint32_t i;
+    if (sk_b_skip(p))                                /* (SkiZzo: bank B's own two voices, nothing else) */
+        return;
     if (p >= PAR_COARSE1 && p <= PAR_FINE6) {                        /* coarse / fine of the main oscillators */
-        osc_t *o = &vc[(p - PAR_COARSE1) >> 1].osc;
+        osc_t *o = &vc[VX((p - PAR_COARSE1) >> 1)].osc;
         if ((p - PAR_COARSE1) & 1u)
             set_fine(o, itg);
         else
@@ -445,21 +481,21 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         return;
     }
     if (p >= PAR_FILTER_FREQ_1 && p <= PAR_FILTER_FREQ_6) {
-        vc[p - PAR_FILTER_FREQ_1].flt.fval = (uint32_t)f;
-        vc[p - PAR_FILTER_FREQ_1].flt.dirty = 1;
+        vc[VX(p - PAR_FILTER_FREQ_1)].flt.fval = (uint32_t)f;
+        vc[VX(p - PAR_FILTER_FREQ_1)].flt.dirty = 1;
         return;
     }
     if (p >= PAR_RESO_1 && p <= PAR_RESO_6) {                        /* SVF_setReso: q = 1 - r (0.02 below 0.1) */
         int32_t q = 65536 - f;
-        vc[p - PAR_RESO_1].flt.q = q < 6554 ? 1311 : q;
-        vc[p - PAR_RESO_1].flt.rk = f;               /* (1.0: the character types' own curve) */
-        vc[p - PAR_RESO_1].flt.dirty = 1;
+        vc[VX(p - PAR_RESO_1)].flt.q = q < 6554 ? 1311 : q;
+        vc[VX(p - PAR_RESO_1)].flt.rk = f;               /* (1.0: the character types' own curve) */
+        vc[VX(p - PAR_RESO_1)].flt.dirty = 1;
         return;
     }
     if (p >= PAR_VELOA1 && p <= PAR_VELOD6_OPEN) {
         static const uint8_t VI[13] = {0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5};
         uint32_t k = p - PAR_VELOA1;
-        voice_t *v = &vc[VI[k]];
+        voice_t *v = &vc[VX(VI[k])];
         itg &= 127u;
         if (mod && ((k & 1u) || k >= 11u) && itg > MOD_DEC_MAX) {   /* (0.25.3: a decay modulated never past the knob
                                                       * or MOD_DEC_MAX: 127 is endless, and a held LFO kept a hit
@@ -478,25 +514,25 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         return;
     }
     if (p >= PAR_VOL_SLOPE1 && p <= PAR_VOL_SLOPE6) {
-        slope_eg_t *e = &vc[p - PAR_VOL_SLOPE1].aeg;
+        slope_eg_t *e = &vc[VX(p - PAR_VOL_SLOPE1)].aeg;
         e->k = EG_SLOPE[itg & 127u];
         e->ik = EG_ISLOPE[itg & 127u];
         return;
     }
     if (p >= PAR_MOD_EG1 && p <= PAR_MOD_EG4) {                      /* the pitch EG's decay (DecayEg_setDecay) */
-        vc[p - PAR_MOD_EG1].peg.dec = EG_ATK[itg & 127u];
+        vc[VX(p - PAR_MOD_EG1)].peg.dec = EG_ATK[itg & 127u];
         return;
     }
     if (p >= PAR_MODAMNT1 && p <= PAR_MODAMNT4) {
-        vc[p - PAR_MODAMNT1].peg_amt = (int32_t)PITCH_AMT[itg & 127u];
+        vc[VX(p - PAR_MODAMNT1)].peg_amt = (int32_t)PITCH_AMT[itg & 127u];
         return;
     }
     if (p >= PAR_PITCH_SLOPE1 && p <= PAR_PITCH_SLOPE4) {
-        vc[p - PAR_PITCH_SLOPE1].peg.k = DEC_SLOPE[itg & 127u];
+        vc[VX(p - PAR_PITCH_SLOPE1)].peg.k = DEC_SLOPE[itg & 127u];
         return;
     }
     if (p >= PAR_FMAMNT1 && p <= PAR_FM_FREQ3) {
-        voice_t *v = &vc[(p - PAR_FMAMNT1) >> 1];
+        voice_t *v = &vc[VX((p - PAR_FMAMNT1) >> 1)];
         if ((p - PAR_FMAMNT1) & 1u)
             set_coarse(&v->mod, itg);
         else
@@ -504,16 +540,16 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         return;
     }
     if (p >= PAR_VOL1 && p <= PAR_VOL6) {
-        vc[p - PAR_VOL1].vol = f >> 1;
+        vc[VX(p - PAR_VOL1)].vol = f >> 1;
         return;
     }
     if (p >= PAR_DRIVE1 && p <= PAR_HAT_DISTORTION) {
-        vc[p - PAR_DRIVE1].dk = dist_k((uint32_t)f);
-        vc[p - PAR_DRIVE1].drive = f;
+        vc[VX(p - PAR_DRIVE1)].dk = dist_k((uint32_t)f);
+        vc[VX(p - PAR_DRIVE1)].drive = f;
         return;
     }
     if (p >= PAR_VOICE_DECIMATION1 && p <= PAR_VOICE_DECIMATION_ALL) {
-        decim_rate[p - PAR_VOICE_DECIMATION1] = lut1024u(DECIM, (uint32_t)f);
+        decim_rate[VX(p - PAR_VOICE_DECIMATION1)] = lut1024u(DECIM, (uint32_t)f);
         if (p == PAR_VOICE_DECIMATION_ALL) {         /* (1.4 WEAR: as played; a global LFO's SRATE moves it, perform.c) */
             decim_all_f = (uint32_t)f;
             decim_all = decim_rate[NVOICE];
@@ -521,106 +557,106 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         return;
     }
     if (p >= PAR_FREQ_LFO1 && p <= PAR_FREQ_LFO6) {
-        lfo_t *l = &vc[p - PAR_FREQ_LFO1].lfo;
+        lfo_t *l = &vc[VX(p - PAR_FREQ_LFO1)].lfo;
         l->rate = (uint32_t)f;
         lfo_update_inc(l);
         return;
     }
     if (p >= PAR_AMOUNT_LFO1 && p <= PAR_AMOUNT_LFO6) {
-        lfo_mod[p - PAR_AMOUNT_LFO1].amount = f;
+        lfo_mod[VX(p - PAR_AMOUNT_LFO1)].amount = f;
         return;
     }
     if (p >= PAR_FILTER_DRIVE_1 && p <= PAR_FILTER_DRIVE_6) {        /* SVF_setDrive: 0.4 + d^2 x 6, Q12 */
-        vc[p - PAR_FILTER_DRIVE_1].flt.drive = 1638 + (int32_t)(((int64_t)f * f * 6) >> 20);   /* (at most
+        vc[VX(p - PAR_FILTER_DRIVE_1)].flt.drive = 1638 + (int32_t)(((int64_t)f * f * 6) >> 20);   /* (at most
                                                       * FLT_DRIVE_MAX: dsp.c softclip_in counts on it) */
         return;
     }
     if (p >= PAR_MIX_MOD_1 && p <= PAR_MIX_MOD_3) {
-        vc[p - PAR_MIX_MOD_1].mix_oscs = itg != 0u;
+        vc[VX(p - PAR_MIX_MOD_1)].mix_oscs = itg != 0u;
         return;
     }
     if (p >= PAR_VOLUME_MOD_ON_OFF1 && p <= PAR_VOLUME_MOD_ON_OFF6) {
-        vc[p - PAR_VOLUME_MOD_ON_OFF1].vol_mod = itg != 0u;
+        vc[VX(p - PAR_VOLUME_MOD_ON_OFF1)].vol_mod = itg != 0u;
         return;
     }
     if (p >= PAR_VELO_MOD_AMT_1 && p <= PAR_VELO_MOD_AMT_6) {
-        velo_mod[p - PAR_VELO_MOD_AMT_1].amount = f;
+        velo_mod[VX(p - PAR_VELO_MOD_AMT_1)].amount = f;
         return;
     }
     if (p >= PAR_VEL_DEST_1 && p <= PAR_VEL_DEST_6) {                /* a modTargets index -> the parameter */
-        velo_mod[p - PAR_VEL_DEST_1].dest = (uint16_t)mod_dest(itg, p - PAR_VEL_DEST_1);
+        velo_mod[VX(p - PAR_VEL_DEST_1)].dest = (uint16_t)mod_dest(itg, p - PAR_VEL_DEST_1);
         return;
     }
     if (p >= PAR_WAVE_LFO1 && p <= PAR_WAVE_LFO6) {
-        vc[p - PAR_WAVE_LFO1].lfo.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NLFO);
+        vc[VX(p - PAR_WAVE_LFO1)].lfo.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NLFO);
         return;
     }
     if (p >= PAR_TARGET_LFO1 && p <= PAR_TARGET_LFO6) {
-        lfo_mod[p - PAR_TARGET_LFO1].dest = (uint16_t)mod_dest(itg, lfo_voice(p - PAR_TARGET_LFO1));
+        lfo_mod[VX(p - PAR_TARGET_LFO1)].dest = (uint16_t)mod_dest(itg, lfo_voice(p - PAR_TARGET_LFO1));
         return;
     }
     if (p >= PAR_VOICE_LFO1 && p <= PAR_VOICE_LFO6) {                /* (25a: a voice's own target moves with it) */
         uint32_t l = p - PAR_VOICE_LFO1, t = par[PAR_TARGET_LFO1 + l];
         if (t >= NUM_MOD_TARGETS)
-            lfo_mod[l].dest = (uint16_t)mod_dest(t, lfo_voice(l));
+            lfo_mod[VX(l)].dest = (uint16_t)mod_dest(t, lfo_voice(l));
         return;
     }
     if (p >= PAR_RETRIGGER_LFO1 && p <= PAR_RETRIGGER_LFO6) {
-        vc[p - PAR_RETRIGGER_LFO1].lfo.retrig = (uint8_t)(mod ? (7u * (uint32_t)f) >> 16 : itg);
+        vc[VX(p - PAR_RETRIGGER_LFO1)].lfo.retrig = (uint8_t)sk_vn(mod ? (7u * (uint32_t)f) >> 16 : itg);
         return;
     }
     if (p >= PAR_SYNC_LFO1 && p <= PAR_SYNC_LFO6) {
-        lfo_t *l = &vc[p - PAR_SYNC_LFO1].lfo;
+        lfo_t *l = &vc[VX(p - PAR_SYNC_LFO1)].lfo;
         l->sync = (uint8_t)itg;
         lfo_update_inc(l);
         return;
     }
     if (p >= PAR_OFFSET_LFO1 && p <= PAR_OFFSET_LFO6) {
-        vc[p - PAR_OFFSET_LFO1].lfo.offset = f >= 65536 ? 0xFFFFFFFFu : (uint32_t)f << 16;
+        vc[VX(p - PAR_OFFSET_LFO1)].lfo.offset = f >= 65536 ? 0xFFFFFFFFu : (uint32_t)f << 16;
         return;
     }
     if (p >= PAR_FILTER_TYPE_1 && p <= PAR_FILTER_TYPE_6) {
         uint32_t t = mod ? ((uint32_t)(((uint64_t)F_LP2 * (uint32_t)f) >> 16) + 1u) : itg + 1u;
-        vc[p - PAR_FILTER_TYPE_1].ftype = (uint8_t)(mod && t >= F_OFF ? F_OFF - 1u : t);
+        vc[VX(p - PAR_FILTER_TYPE_1)].ftype = (uint8_t)(mod && t >= F_OFF ? F_OFF - 1u : t);
         return;
     }
     if (p >= PAR_TRANS1_VOL && p <= PAR_TRANS6_VOL) {
-        vc[p - PAR_TRANS1_VOL].tr.vol = f >> 1;
+        vc[VX(p - PAR_TRANS1_VOL)].tr.vol = f >> 1;
         return;
     }
     if (p >= PAR_TRANS1_WAVE && p <= PAR_TRANS6_WAVE) {              /* transient_setWaveform */
         uint32_t w = pick(itg, (uint32_t)f, mod, LXR_TRANS_N);
-        vc[p - PAR_TRANS1_WAVE].tr.wave = (uint8_t)(w < LXR_TRANS_N + 2u ? w : 0u);
+        vc[VX(p - PAR_TRANS1_WAVE)].tr.wave = (uint8_t)(w < LXR_TRANS_N + 2u ? w : 0u);
         return;
     }
     if (p >= PAR_TRANS1_FREQ && p <= PAR_TRANS6_FREQ) {              /* 1 + (v / 33.9 - 0.75): x0.25 .. x4 */
-        vc[p - PAR_TRANS1_FREQ].tr.inc = 262144u + (((itg & 127u) << 20) * 10u) / 339u;
+        vc[VX(p - PAR_TRANS1_FREQ)].tr.inc = 262144u + (((itg & 127u) << 20) * 10u) / 339u;
         return;
     }
     if (p >= PAR_AUDIO_OUT1 && p <= PAR_AUDIO_OUT6) {          /* (FX BUS: a kit from before the sends) */
-        vc[p - PAR_AUDIO_OUT1].route = (uint8_t)(itg < R_FX ? itg : R_ST1);
-        vc[p - PAR_AUDIO_OUT1].out_fx = itg == R_FX;
+        vc[VX(p - PAR_AUDIO_OUT1)].route = (uint8_t)(itg < R_FX ? itg : R_ST1);
+        vc[VX(p - PAR_AUDIO_OUT1)].out_fx = itg == R_FX;
         return;
     }
     if (p >= PAR_RND_PITCH1 && p < PAR_XSRC1) {                     /* random per hit: the amounts, 0..127 */
         uint32_t k = p - PAR_RND_PITCH1;
-        vc[k % 6u].rnd[k / 6u] = (uint8_t)(itg & 127u);
+        vc[VX(k % 6u)].rnd[k / 6u] = (uint8_t)(itg & 127u);
         return;
     }
-    if (p >= PAR_FX_SEND1 && p < PAR_FX_SEND1 + NVOICE) {
-        vc[p - PAR_FX_SEND1].fx_send = f >> 1;
+    if (p >= PAR_FX_SEND1 && p < PAR_FX_SEND1 + NV6) {
+        vc[VX(p - PAR_FX_SEND1)].fx_send = f >> 1;
         return;
     }
-    if (p >= PAR_REV_SEND1 && p < PAR_REV_SEND1 + NVOICE) {
-        vc[p - PAR_REV_SEND1].rev_send = f >> 1;
+    if (p >= PAR_REV_SEND1 && p < PAR_REV_SEND1 + NV6) {
+        vc[VX(p - PAR_REV_SEND1)].rev_send = f >> 1;
         return;
     }
-    if (p >= PAR_DSEND1 && p < PAR_DSEND1 + NVOICE) {   /* (1.0 Phase 16) */
-        vc[p - PAR_DSEND1].dly_send = f >> 1;
+    if (p >= PAR_DSEND1 && p < PAR_DSEND1 + NV6) {   /* (1.0 Phase 16) */
+        vc[VX(p - PAR_DSEND1)].dly_send = f >> 1;
         return;
     }
     if (p >= PAR_PWM_1 && p <= PAR_PWM_6) {
-        vc[p - PAR_PWM_1].pwm = (uint32_t)f;
+        vc[VX(p - PAR_PWM_1)].pwm = (uint32_t)f;
         return;
     }
     if (p >= PAR_FX_P1 && p <= PAR_FX_P4) {                          /* FxBus_setParameter */
@@ -632,79 +668,79 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
     case PAR_OSC_WAVE_DRUM1:
     case PAR_OSC_WAVE_DRUM2:
     case PAR_OSC_WAVE_DRUM3:
-        vc[p - PAR_OSC_WAVE_DRUM1].osc.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
+        vc[VX(p - PAR_OSC_WAVE_DRUM1)].osc.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
         break;
     case PAR_OSC_WAVE_SNARE:
-        vc[V_SNARE].osc.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
+        vc[VX(V_SNARE)].osc.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
         break;
     case PAR_WAVE1_CYM:
-        vc[V_CYM].osc.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
+        vc[VX(V_CYM)].osc.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
         break;
     case PAR_WAVE1_HH:
-        vc[V_HAT].osc.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
+        vc[VX(V_HAT)].osc.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
         break;
     case PAR_MOD_WAVE_DRUM1:
     case PAR_MOD_WAVE_DRUM2:
     case PAR_MOD_WAVE_DRUM3:
-        vc[p - PAR_MOD_WAVE_DRUM1].mod.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
+        vc[VX(p - PAR_MOD_WAVE_DRUM1)].mod.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
         break;
     case PAR_WAVE2_CYM:
-        vc[V_CYM].mod.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
+        vc[VX(V_CYM)].mod.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
         break;
     case PAR_WAVE3_CYM:
-        vc[V_CYM].mod2.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
+        vc[VX(V_CYM)].mod2.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
         break;
     case PAR_WAVE2_HH:
-        vc[V_HAT].mod.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
+        vc[VX(V_HAT)].mod.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
         break;
     case PAR_WAVE3_HH:
-        vc[V_HAT].mod2.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
+        vc[VX(V_HAT)].mod2.wave = (uint8_t)pick(itg, (uint32_t)f, mod, NWAVE);
         break;
     case PAR_NOISE_FREQ1:                                            /* the snare's noise: v x 22 kHz */
-        vc[V_SNARE].mod.note_inc = (uint32_t)(((uint64_t)f * 22000u * 97391u) >> 16);
+        vc[VX(V_SNARE)].mod.note_inc = (uint32_t)(((uint64_t)f * 22000u * 97391u) >> 16);
         break;
     case PAR_MIX1:
-        vc[V_SNARE].mix = f >> 1;
+        vc[VX(V_SNARE)].mix = f >> 1;
         break;
     case PAR_MOD_OSC_F1_CYM:
-        set_coarse(&vc[V_CYM].mod, itg);
+        set_coarse(&vc[VX(V_CYM)].mod, itg);
         break;
     case PAR_MOD_OSC_F2_CYM:
-        set_coarse(&vc[V_CYM].mod2, itg);
+        set_coarse(&vc[VX(V_CYM)].mod2, itg);
         break;
     case PAR_MOD_OSC_GAIN1_CYM:
-        vc[V_CYM].fm1 = f >> 1;
+        vc[VX(V_CYM)].fm1 = f >> 1;
         break;
     case PAR_MOD_OSC_GAIN2_CYM:
-        vc[V_CYM].fm2 = f >> 1;
+        vc[VX(V_CYM)].fm2 = f >> 1;
         break;
     case PAR_MOD_OSC_F1:
-        set_coarse(&vc[V_HAT].mod, itg);
+        set_coarse(&vc[VX(V_HAT)].mod, itg);
         break;
     case PAR_MOD_OSC_F2:
-        set_coarse(&vc[V_HAT].mod2, itg);
+        set_coarse(&vc[VX(V_HAT)].mod2, itg);
         break;
     case PAR_MOD_OSC_GAIN1:
-        vc[V_HAT].fm1 = f >> 1;
+        vc[VX(V_HAT)].fm1 = f >> 1;
         break;
     case PAR_MOD_OSC_GAIN2:
-        vc[V_HAT].fm2 = f >> 1;
+        vc[VX(V_HAT)].fm2 = f >> 1;
         break;
     case PAR_REPEAT4:
-        vc[V_SNARE].aeg.repeat = (uint8_t)itg;
+        vc[VX(V_SNARE)].aeg.repeat = (uint8_t)itg;
         break;
     case PAR_REPEAT5:
-        vc[V_CYM].aeg.repeat = (uint8_t)itg;
+        vc[VX(V_CYM)].aeg.repeat = (uint8_t)itg;
         break;
     case PAR_PAN1:
     case PAR_PAN2:
     case PAR_PAN3:
-        vc[p - PAR_PAN1].pan = (uint8_t)itg;
+        vc[VX(p - PAR_PAN1)].pan = (uint8_t)itg;
         break;
     case PAR_PAN4:
     case PAR_PAN5:
     case PAR_PAN6:
-        vc[p - PAR_PAN4 + 3u].pan = (uint8_t)itg;
+        vc[VX(p - PAR_PAN4 + 3u)].pan = (uint8_t)itg;
         break;
     case PAR_FX_TYPE:                                /* (1.0: DELAY isn't a type now: an older kit's plays as OFF) */
         fx.type = (uint8_t)fx_live(itg);
@@ -807,28 +843,28 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
         rv.level = f >> 1;
         break;
     case PAR_BITS1: case PAR_BITS1 + 1: case PAR_BITS1 + 2: case PAR_BITS1 + 3: case PAR_BITS1 + 4: case PAR_BITS1 + 5:
-        vc[p - PAR_BITS1].bits = (uint8_t)(mod ? (15u * (uint32_t)f) >> 16 : itg > 15u ? 15u : itg);
+        vc[VX(p - PAR_BITS1)].bits = (uint8_t)(mod ? (15u * (uint32_t)f) >> 16 : itg > 15u ? 15u : itg);
         break;
     case PAR_SHAPE1: case PAR_SHAPE1 + 1: case PAR_SHAPE1 + 2: case PAR_SHAPE1 + 3: case PAR_SHAPE1 + 4:
     case PAR_SHAPE1 + 5:
-        vc[p - PAR_SHAPE1].shape = (uint8_t)pick(itg < NSHAPE ? itg : 0u, (uint32_t)f, mod, NSHAPE);
+        vc[VX(p - PAR_SHAPE1)].shape = (uint8_t)pick(itg < NSHAPE ? itg : 0u, (uint32_t)f, mod, NSHAPE);
         break;
     case PAR_TILT1: case PAR_TILT1 + 1: case PAR_TILT1 + 2: case PAR_TILT1 + 3: case PAR_TILT1 + 4: case PAR_TILT1 + 5:
-        vc[p - PAR_TILT1].tilt = (uint8_t)(itg & 127u);
+        vc[VX(p - PAR_TILT1)].tilt = (uint8_t)(itg & 127u);
         break;
     case PAR_CHOKE1: case PAR_CHOKE1 + 1: case PAR_CHOKE1 + 2: case PAR_CHOKE1 + 3: case PAR_CHOKE1 + 4:
     case PAR_CHOKE1 + 5:
-        vc[p - PAR_CHOKE1].choke_grp = (uint8_t)(itg > 4u ? 0u : itg);
+        vc[VX(p - PAR_CHOKE1)].choke_grp = (uint8_t)(itg > 4u ? 0u : itg);
         break;
     case PAR_XSRC1: case PAR_XSRC1 + 1: case PAR_XSRC1 + 2: case PAR_XSRC1 + 3: case PAR_XSRC1 + 4: case PAR_XSRC1 + 5:
-        vc[p - PAR_XSRC1].xsrc = (uint8_t)(itg > 6u ? 0u : itg);
+        vc[VX(p - PAR_XSRC1)].xsrc = (uint8_t)sk_vn(itg > 6u ? 0u : itg);
         break;
     case PAR_XMODE1: case PAR_XMODE1 + 1: case PAR_XMODE1 + 2: case PAR_XMODE1 + 3: case PAR_XMODE1 + 4:
     case PAR_XMODE1 + 5:
-        vc[p - PAR_XMODE1].xmode = (uint8_t)pick(itg < NXMODE ? itg : 0u, (uint32_t)f, mod, NXMODE);
+        vc[VX(p - PAR_XMODE1)].xmode = (uint8_t)pick(itg < NXMODE ? itg : 0u, (uint32_t)f, mod, NXMODE);
         break;
     case PAR_XAMT1: case PAR_XAMT1 + 1: case PAR_XAMT1 + 2: case PAR_XAMT1 + 3: case PAR_XAMT1 + 4: case PAR_XAMT1 + 5:
-        vc[p - PAR_XAMT1].xamt = f >> 1;
+        vc[VX(p - PAR_XAMT1)].xamt = f >> 1;
         break;
     case PAR_MODEL1: case PAR_MODEL1 + 1: case PAR_MODEL1 + 2: case PAR_MODEL1 + 3: case PAR_MODEL1 + 4:
     case PAR_MODEL1 + 5: {                           /* (Rings' and Plaits': the DRUM voices only; 24: MICRO every voice) */
@@ -845,36 +881,36 @@ static RAMHOT void snd_apply(uint32_t p, uint32_t itg, uint32_t q16, int mod)
     }
     case PAR_LFOMODE1: case PAR_LFOMODE1 + 1: case PAR_LFOMODE1 + 2: case PAR_LFOMODE1 + 3: case PAR_LFOMODE1 + 4:
     case PAR_LFOMODE1 + 5:
-        lfo_mode_set(&vc[p - PAR_LFOMODE1].lfo, pick(itg < NLFOMODE ? itg : 0u, (uint32_t)f, mod, NLFOMODE));
+        lfo_mode_set(&vc[VX(p - PAR_LFOMODE1)].lfo, pick(itg < NLFOMODE ? itg : 0u, (uint32_t)f, mod, NLFOMODE));
         break;
     case PAR_GATE1: case PAR_GATE1 + 1: case PAR_GATE1 + 2: case PAR_GATE1 + 3: case PAR_GATE1 + 4: case PAR_GATE1 + 5:
-        vc[p - PAR_GATE1].gate = (uint8_t)(pick(itg ? 1u : 0u, (uint32_t)f, mod, 2) != 0u);
-        if (!vc[p - PAR_GATE1].gate)                 /* (off: a note held lets go) */
+        vc[VX(p - PAR_GATE1)].gate = (uint8_t)(pick(itg ? 1u : 0u, (uint32_t)f, mod, 2) != 0u);
+        if (!vc[VX(p - PAR_GATE1)].gate)                 /* (off: a note held lets go) */
             voice_hold(p - PAR_GATE1, 0);
         break;
     default:
         if (p >= PAR_L2RATE1 && p < PAR_INS1) {     /* 25b: LFO 2, as LFO 1's (its target: its own voice's) */
             uint32_t vi = (p - PAR_L2RATE1) % 6u;
-            lfo_t *l = &vc[vi].lfo2;
+            lfo_t *l = &vc[VX(vi)].lfo2;
             switch ((p - PAR_L2RATE1) / 6u) {
             case 0: l->rate = (uint32_t)f; lfo_update_inc(l); break;
-            case 1: lfo2_mod[vi].amount = f; break;
-            case 2: lfo2_mod[vi].dest = (uint16_t)mod_dest(itg < NUM_TARGETS_X ? itg : 0u, vi); break;
+            case 1: lfo2_mod[VX(vi)].amount = f; break;
+            case 2: lfo2_mod[VX(vi)].dest = (uint16_t)mod_dest(itg < NUM_TARGETS_X ? itg : 0u, vi); break;
             case 3: l->wave = (uint8_t)pick(itg < NLFO ? itg : 0u, (uint32_t)f, mod, NLFO); break;
             case 4: lfo_mode_set(l, pick(itg < NLFOMODE ? itg : 0u, (uint32_t)f, mod, NLFOMODE)); break;
             case 5: l->sync = (uint8_t)(itg < NSYNC ? itg : 0u); lfo_update_inc(l); break;   /* (1.5: was 11: 3/4 .. free) */
-            case 6: l->retrig = (uint8_t)(mod ? (7u * (uint32_t)f) >> 16 : itg > 6u ? 0u : itg); break;
+            case 6: l->retrig = (uint8_t)sk_vn(mod ? (7u * (uint32_t)f) >> 16 : itg > 6u ? 0u : itg); break;
             default: l->offset = f >= 65536 ? 0xFFFFFFFFu : (uint32_t)f << 16; break;
             }
             break;
         }
         if (p >= PAR_FLTX1 && p < NPAR) {            /* 1.0: FILTER X */
-            vc[p - PAR_FLTX1].flt.xamt = f;
-            vc[p - PAR_FLTX1].flt.dirty = 1;
+            vc[VX(p - PAR_FLTX1)].flt.xamt = f;
+            vc[VX(p - PAR_FLTX1)].flt.dirty = 1;
             break;
         }
         if (p >= PAR_INS1 && p < PAR_FLTX1) {        /* 27a: the insert (voices.c ins_block) */
-            ins_t *n = &ins[(p - PAR_INS1) % 6u];
+            ins_t *n = &ins[VX((p - PAR_INS1) % 6u)];
             uint8_t v = (uint8_t)(mod ? (127u * (uint32_t)f) >> 16 : itg & 127u);
             switch ((p - PAR_INS1) / 6u) {
             case 0: n->type = (uint8_t)(mod ? INS_LIVE[pick(0u, (uint32_t)f, mod, 3u)] : ins_live(itg)); break;   /* (1.0: OFF,
@@ -923,13 +959,15 @@ static void snd_refresh(uint32_t p)                 /* apply a parameter's value
 {
     uint32_t v = par_base(p);
     snd_apply(p, v, q16_of(v), 0);
-    if (par_sound(p))
+    if (par_sound(p) && !pbk)
         snd_mv[kit_idx(p)] = (uint8_t)(v < 0xFFu ? v : 0xFFu);
 }
 
 /* ------------------------------------------------- modulation nodes --- */
 /* modulationNode.c modNode_updateValue: the target at its value / 127 + amount x (source x 2 - 1), 0..1 */
+#if !SKIZZO
 static uint32_t mod_touched[(NPAR + 31) / 32];
+#endif
 static void modnode_move(modnode_t *m, int32_t val, int32_t from)   /* from: where it moves from (-1: its value) */
 {
     int32_t nv;
@@ -937,6 +975,12 @@ static void modnode_move(modnode_t *m, int32_t val, int32_t from)   /* from: whe
     m->nv = -1;
     if (!m->dest || !m->amount || a3_keep(m->dest))  /* (FMOnAcid: another drum's LFO: not a 303 track's mix) */
         return;
+#if SKIZZO
+    uint32_t gb = pbk && par_voice(m->dest) >= 6u;   /* (SkiZzo: a bank B voice's LFO or velocity on a global parameter,
+                                                      * an effect's: the one there is, bank A's) */
+    if (gb)
+        sk_bank(0);
+#endif
     if (from >= 0) {
         nv = from;
     } else if (m->dest >= NUM_PARAMS) {              /* (25a: Elixir's, over their own range: BITS 0..15) */
@@ -950,6 +994,10 @@ static void modnode_move(modnode_t *m, int32_t val, int32_t from)   /* from: whe
     snd_apply(m->dest, (uint32_t)(nv * 127) >> 16, (uint32_t)nv, 1);
     mod_touched[m->dest >> 5] |= 1u << (m->dest & 31u);
     m->nv = nv;
+#if SKIZZO
+    if (gb)
+        sk_bank(1);
+#endif
 }
 static void modnode_update(modnode_t *m, int32_t val) { modnode_move(m, val, -1); }
 /* once a block, before the voices: what was modulated goes back to its value, then the velocity and the LFOs move
@@ -966,21 +1014,21 @@ static void modnodes_block(void)
             snd_refresh(w * 32u + b);
         }
     }
-    for (i = 0; i < NVOICE; i++)
-        modnode_update(&velo_mod[i], velo_mod[i].last);
-    for (i = 0; i < NVOICE; i++)
-        modnode_update(&lfo_mod[i], lfo_calc(&vc[i].lfo));
-    for (i = 0; i < NVOICE; i++) {                   /* 25b: LFO 2 adds to what moved its target before it this block
+    for (i = 0; i < NV6; i++)
+        modnode_update(&velo_mod[VX(i)], velo_mod[VX(i)].last);
+    for (i = 0; i < NV6; i++)
+        modnode_update(&lfo_mod[VX(i)], lfo_calc(&vc[VX(i)].lfo));
+    for (i = 0; i < NV6; i++) {                   /* 25b: LFO 2 adds to what moved its target before it this block
                                                       * (the LXR's velocity and LFO 1 each start from the value) */
-        modnode_t *m = &lfo2_mod[i];
+        modnode_t *m = &lfo2_mod[VX(i)];
         int32_t from = -1, j;
-        for (j = (int32_t)(3u * NVOICE) - 1; m->dest && from < 0 && j >= 0; j--) {
-            const modnode_t *o = j >= 2 * NVOICE ? &lfo2_mod[j - 2 * NVOICE] : j >= NVOICE ? &lfo_mod[j - NVOICE]
-                                                                                           : &velo_mod[j];
-            if (o != m && (j < 2 * NVOICE || j - 2 * NVOICE < (int32_t)i) && o->dest == m->dest && o->nv >= 0)
+        for (j = (int32_t)(3u * NV6) - 1; m->dest && from < 0 && j >= 0; j--) {
+            const modnode_t *o = j >= 2 * NV6 ? &lfo2_mod[VX(j - 2 * NV6)] : j >= NV6 ? &lfo_mod[VX(j - NV6)]
+                                                                                           : &velo_mod[VX(j)];
+            if (o != m && (j < 2 * NV6 || j - 2 * NV6 < (int32_t)i) && o->dest == m->dest && o->nv >= 0)
                 from = o->nv;
         }
-        modnode_move(m, lfo_calc(&vc[i].lfo2), from);
+        modnode_move(m, lfo_calc(&vc[VX(i)].lfo2), from);
     }
 }
 /* after modnodes_block: each voice's cutoff moved by its hit's random offset and by its cross-mod source's envelope
@@ -988,11 +1036,11 @@ static void modnodes_block(void)
 static void voice_filter_mods(void)
 {
     uint32_t i;
-    for (i = 0; i < NVOICE; i++) {
-        voice_t *v = &vc[i];
+    for (i = 0; i < NV6; i++) {
+        voice_t *v = &vc[VX(i)];
         int32_t off = v->rnd_f;
         uint32_t p = PAR_FILTER_FREQ_1 + i;
-        if (v->xsrc && v->xsrc != i + 1u && v->xmode == XM_FILTER)
+        if (v->xsrc && v->xsrc != VX(i) + 1u && v->xmode == XM_FILTER)
             off += (int32_t)(((int64_t)v->xamt * venv[v->xsrc - 1u]) >> 14);   /* (Q15 x Q15 -> Q16) */
         if (!off)
             continue;
