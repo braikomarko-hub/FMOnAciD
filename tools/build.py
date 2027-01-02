@@ -210,6 +210,14 @@ def ld_regions():
     return regs
 
 
+SKIZZO = os.environ.get("ELIXIR_SKIZZO") == "1"    # SkiZzo instead of FMOnAcid: the same engine, its own sequencer and panel
+SRC_FLAGS = []
+
+
+def skizzo_version():
+    return re.search(r'^#define SKIZZO_VERSION "([^"]+)"', (FW / "src" / "skizzo.h").read_text(), re.M)[1]
+
+
 def ramhot(obj):
     """2026-11-21 Phase 1: the functions marked RAMHOT in firmware/src run from RAM (app.ld HOTCODE); on by default
     since Phase 1d, ELIXIR_RAMHOT=0 keeps them in flash (an A/B build, v<version>-cold), ELIXIR_RAMHOT_FLASH=a,b..
@@ -221,7 +229,10 @@ def ramhot(obj):
     if os.environ.get("ELIXIR_RAMHOT") == "0":
         return obj
     names = []
+    deps = set(re.findall(r"(\w+\.c)\b", tc("cc", *SRC_FLAGS, "-M", FW / "src" / "elixir.c")))
     for f in sorted((FW / "src").glob("*.c")):
+        if f.name not in deps:                   # (Elixir's sequencer and panel, or SkiZzo's: what this build takes)
+            continue
         names += re.findall(r"^static\s+RAMHOT\s+[\w\s*]*?\b(\w+)\s*\(", f.read_text(), re.M)
     if not names:
         raise SystemExit("RAMHOT: no function is marked RAMHOT")
@@ -253,6 +264,9 @@ def build_app():
         version = (version or source_version()) + "-split"
     if version:
         flags.append(f'-DELIXIR_VERSION="{version}"')
+    if SKIZZO:                                       # (SkiZzo, firmware/src/skizzo.h)
+        flags.append("-DSKIZZO=1")
+    SRC_FLAGS[:] = flags
     if os.environ.get("ELIXIR_WTABLE") == "1":       # (0.24: P WTABLE, parked; ~48 KB: docs/parked/README.md)
         flags.append("-DELIXIR_WTABLE=1")
     if os.environ.get("ELIXIR_LDDIAG") in ("1", "2"):    # (1.0: SEQ, MOD split on the LOAD page: a test build;
@@ -461,6 +475,10 @@ def main():
         ID_PREFIX = "303"                        # .. nine digits as Elixir's, so no stock FM-1_NNN matches it)
         PRODUCT = product_for(fmonacid_version())
         name = f"fmonacid-{fmonacid_version()}.fwsc"
+    if SKIZZO:                                   # SkiZzo: 759, S K Z on a phone keypad
+        ID_PREFIX = "759"
+        PRODUCT = product_for(skizzo_version())
+        name = f"skizzo-{skizzo_version()}.fwsc"
     fm1pkg_make.SDK = a.sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:

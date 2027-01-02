@@ -1103,6 +1103,15 @@ static void voices_render(uint32_t lo, uint32_t hi)
         venv[vi] = pk > venv[vi] ? pk : venv[vi] - (venv[vi] >> 5);   /* (release ~45 ms) */
     }
 }
+/* the two cores' shares: D1-D3 (SkiZzo: and the fourth drum) on core 1, the others on core 0 */
+static void voices_drums(void)
+{
+    voices_render(V_DRUM1, V_SNARE);
+#if SKIZZO
+    voices_render(SK_V_DRUM4, SK_V_DRUM4 + 1u);
+#endif
+}
+static void voices_rest(void) { voices_render(V_SNARE, SKIZZO ? SK_V_DRUM4 : NVOICE); }
 /* 1.0 Phase 10f: the voices a block ahead of the mixer. Each block core 1 renders D1-D3 (into vb_out) while core 0
  * renders SN-HH beside it and then mixes the block both rendered last time (vbuf): the mixer, the FX bus and the
  * master no longer wait for D1-D3, so the block's length is the longer core's, not core 1's plus the mixer's. The
@@ -1121,7 +1130,7 @@ static void reverb_job(void);
 static void c1_drums(uint32_t arg)                   /* (runs on the second core; arg: the reverb too) */
 {
     uint32_t t0 = fm1_ticks();
-    voices_render(V_DRUM1, V_SNARE);
+    voices_drums();
     c1_vt = fm1_ticks() - t0;
     if (arg)
         reverb_job();
@@ -1279,7 +1288,7 @@ static void voices_block(void)
     c0_t0 = fm1_ticks();
     if (fm1_cpu1_run(c1_drums, rc1)) {               /* D1-D3 (and the reverb, rev_c1) on the second core */
         c1_go = (uint8_t)(1u | rc1 << 1);
-        voices_render(V_SNARE, NVOICE);
+        voices_rest();
         LOAD_MARK(LD_SNHH);
         if (!rc1) {
             uint32_t t = fm1_ticks();
@@ -1292,14 +1301,14 @@ static void voices_block(void)
     {
 #ifdef VOICES_SWAP
         if (voices_swap) {
-            voices_render(V_SNARE, NVOICE);
-            voices_render(V_DRUM1, V_SNARE);
+            voices_rest();
+            voices_drums();
         } else
 #endif
         {
-            voices_render(V_DRUM1, V_SNARE);
+            voices_drums();
             LOAD_MARK(LD_D13);
-            voices_render(V_SNARE, NVOICE);
+            voices_rest();
             LOAD_MARK(LD_SNHH);
         }
 #ifdef FX_NOW
@@ -1354,7 +1363,7 @@ static void voices_end(void)
             }
         } else {                                     /* it misread or didn't answer: held from now on, D1-D3 here */
             LOAD_MARK(LD_WAIT);
-            voices_render(V_DRUM1, V_SNARE);
+            voices_drums();
             if (c1_go & 2u)
                 reverb_job();
             LOAD_MARK(LD_D13);

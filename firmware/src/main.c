@@ -8,6 +8,16 @@ extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[];
 extern uint32_t _c1_start[], _c1_end[], _c1_load[], _rb_start[], _rb_end[], _nb_start[], _nb_end[];
 extern uint32_t _rh_start[], _rh_end[], _rh_load[];
 
+#if SKIZZO
+#define MAIN_LEDS 1u
+#define MAIN_RUNNING sk.running
+#define MAIN_STOP() sk_stop()
+#else
+#define MAIN_LEDS kset.leds
+#define MAIN_RUNNING sq.running
+#define MAIN_STOP() seq_stop_now()
+#endif
+
 void fm1_timer5_irq(void)
 {
     static uint32_t sub, owed;
@@ -66,7 +76,7 @@ static void fm1_fault(const fm1_crash_t *c)
         bootguard.c2 = 2;                         /* a crash with two cores: the next start is one core */
     fm1_audio_stop();
     lcd_fill(0, 0, 240, 240, RGB(120, 0, 0));
-    draw_text_line(0, 8, 240, &AF_M, "ELIXIR CRASH", RGB(255, 255, 255), RGB(120, 0, 0), 1);
+    draw_text_line(0, 8, 240, &AF_M, SKIZZO ? "SKIZZO CRASH" : "ELIXIR CRASH", RGB(255, 255, 255), RGB(120, 0, 0), 1);
     hexs(b, c->vec);
     draw_text_line(10, 40, 220, &AF_M, b, RGB(255, 255, 255), RGB(120, 0, 0), 0);
     hexs(b, c->pc);
@@ -151,7 +161,7 @@ static void cores_poll(void)
     model_cap = 1;                                /* (voices.c model_limit: from the next block) */
     cores_why = fm1_crash.magic == FM1_CRASH_MAGIC && fm1_crash.core == 1u && fm1_crash.count != crash_at_boot ? CW_FAULT
               : fm1_c1_gave_up == 1u ? CW_BAD : CW_NOANS;
-    ui_message("SECOND CORE OFF: CONFIG");
+    ui_message(SKIZZO ? "SECOND CORE OFF: ARP" : "SECOND CORE OFF: CONFIG");
 }
 
 static void elixir_boot(void)                     /* the instrument at power-on */
@@ -159,6 +169,9 @@ static void elixir_boot(void)                     /* the instrument at power-on 
     palette_apply();
     engine_init();
     session_boot();
+#if SKIZZO
+    ui_boot();
+#endif
 }
 
 static void fm1_main(void)
@@ -180,8 +193,8 @@ static void fm1_main(void)
     audio_init();
     usb_start();
     uart_midi_init();
-    fm1_led_dim_level(kset.leds == 1u);
-    fm1_led_anim_start(kset.leds != 0u);
+    fm1_led_dim_level(MAIN_LEDS == 1u);
+    fm1_led_anim_start(MAIN_LEDS != 0u);
     fm1_timer5_start(isr_timer5, 4);              /* above ALNK0 (3): the scan nests into the render */
     fm1_guard_lock_top();
     fm1_irq_enable_all();
@@ -214,15 +227,17 @@ static void fm1_main(void)
         batt_poll();
         cores_poll();
         uboot_watch();
+#if !SKIZZO
         lib_service();                            /* 0.7: the library's messages (library.c) */
+#endif
 #if ELIXIR_MIRROR
         mirror_service();                         /* the screen mirror (mirror.c) */
 #endif
         ota_service();                            /* the M-UPGRADE handshake (the web installer, M-VAVE's updater) */
         if (usb.ota_req) {
             usb.ota_req = 0;
-            if (sq.running)
-                seq_stop_now();
+            if (MAIN_RUNNING)
+                MAIN_STOP();
             if (flash_ok)
                 ota_session();                    /* returns only if nothing was committed */
             lcd_fill(0, 0, 240, 240, T_BG);

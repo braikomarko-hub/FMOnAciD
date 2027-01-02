@@ -10,8 +10,9 @@
 #define FELUCCA_FLASH 1
 #define FELUCCA_OTA 1
 /* 1.6: the screen mirror over USB-MIDI SysEx (mirror.c, web/mirror.html; contributed by Andrew Mawson); 0 leaves it out */
+#include "skizzo.h"
 #ifndef ELIXIR_MIRROR
-#define ELIXIR_MIRROR 1
+#define ELIXIR_MIRROR (!SKIZZO)
 #endif
 #define FELUCCA_OTA_DRYRUN 0
 #define FELUCCA_CDC 0
@@ -85,6 +86,14 @@ static uint32_t load_clock(void);       /* 17a: audio.c; dsp.c LOAD_MARK */
 #include "reverb.c"
 #include "sound.c"
 #include "kit.c"
+#if SKIZZO                               /* SkiZzo: its own sequencer, panel and projects on the same engine (skizzo.h) */
+#include "sk_seq.c"
+#include "sk_midi.c"
+#include "acid303_mach.c"
+#include "params.c"
+#include "skizzo_eng.c"
+#include "sk_engine.c"
+#else
 static uint32_t ui_track(void);
 static uint32_t ui_pattern(void);
 #include "seq.c"
@@ -93,12 +102,24 @@ static uint32_t ui_pattern(void);
 #include "params.c"
 #include "midi.c"
 #include "engine.c"
+#endif
 #include "audio.c"
 
 /* ---------------------------------------------- storage, the panel --- */
 #include "fm1_flash.h"
 #include "storage_hw.c"
 #include "storage.c"
+#if SKIZZO
+#include "sk_snd.c"
+#include "sk_edit.c"
+#include "sk_proj.c"
+#include "ota.c"
+#include "ota_hw.c"
+#include "master.c"
+#include "panel.c"
+#include "sk_ui.c"
+#include "sk_draw.c"
+#else
 #include "kitlib.c"
 #include "project.c"
 #include "ota.c"
@@ -112,4 +133,5 @@ static uint32_t ui_pattern(void);
 #endif
 #include "remote.c"
 #include "ui_draw.c"
+#endif
 #include "main.c"

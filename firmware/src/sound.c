@@ -1285,6 +1285,7 @@ static void snd_morph_sweep(void)
 }
 
 static void seq_tempo_changed(void);               /* (seq.c) */
+static void snd_service(void) __attribute__((noinline));
 static RAMHOT void snd_service(void)                       /* the audio ISR, at a block start */
 {
     if (snd_all) {
